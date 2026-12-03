@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f7fa">
+<meta name="description" content="アルファ英語教材：英語の読み上げ音声を聞き比べる無料の試聴ページ。ディクテーションも体験できます。">
+<title>リスニング音声を試す｜アルファ英語教材</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;color:#182437;background:#f5f7fa;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:840px;margin:auto;padding:24px 15px 65px}a{color:#175b9f}header{padding:10px 0 25px}.eyebrow{color:#48718d;font-size:.78rem;font-weight:800;letter-spacing:.12em}h1{font-size:clamp(1.7rem,5vw,2.35rem);margin:10px 0 13px;line-height:1.32;letter-spacing:-.03em}h2{font-size:1.12rem;margin:0 0 13px}h3{font-size:1rem;margin:0 0 7px}.lead{font-size:.96rem;line-height:1.8;color:#4b5b70;margin:0}.panel{background:#fff;border:1px solid #e2e8f0;border-radius:19px;padding:clamp(17px,4vw,29px);margin-bottom:16px;box-shadow:0 7px 30px rgba(21,38,55,.038)}.form-label{display:block;font-size:.81rem;font-weight:800;color:#526176;margin:0 0 9px}.select{width:100%;padding:13px;border:1px solid #b9c8da;border-radius:11px;color:#243650;font-size:1rem;background:#fff}.sample{font-family:Georgia,"Times New Roman",serif;color:#1c2e43;background:#f1f6fa;border-radius:13px;padding:20px;line-height:1.75;font-size:clamp(1.07rem,2.7vw,1.33rem);min-height:104px;margin:15px 0}.sample.is-hidden{font-family:inherit;color:#53657d;font-size:.98rem;text-align:center;display:grid;place-items:center}.jp{margin:7px 1px 0;line-height:1.7;font-size:.89rem;color:#64758a}.options{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:17px}@media(max-width:540px){.options{grid-template-columns:1fr}}.player-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:540px){.player-grid{grid-template-columns:1fr}}.player{border:1px solid #e0e7ef;background:#fafcfe;border-radius:14px;padding:17px}.player.alt{background:#fbfbff}.tag{color:#64758b;font-size:.75rem;font-weight:800;letter-spacing:.07em;margin-bottom:10px}.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:11px;padding:13px 16px;font:700 .95rem/1.4 inherit;background:#e8eef5;color:#1f3857;cursor:pointer;text-decoration:none;min-height:46px}.btn.primary{background:#132f52;color:#fff}.btn.purple{background:#e8e9ff;color:#303f99}.btn:disabled{opacity:.5;cursor:not-allowed}.btn:focus-visible,.select:focus-visible,textarea:focus-visible{outline:3px solid #91b8e1;outline-offset:2px}.play{width:100%;margin-top:12px}.small{font-size:.82rem;line-height:1.65;color:#64748b;margin:9px 0 0}.status{font-size:.89rem;min-height:1.4em;color:#1e5b80;margin:12px 0 0;line-height:1.6}.tool-row{display:flex;flex-wrap:wrap;gap:9px;margin-top:15px}.cut{border:0;border-top:1px solid #e7ebf1;margin:22px 0}.mode{display:flex;gap:7px;background:#eef3f8;border-radius:12px;padding:5px;margin-top:16px}.mode button{flex:1;min-height:43px;border:0;background:transparent;border-radius:8px;color:#42566c;font:700 .94rem inherit;cursor:pointer}.mode button[aria-pressed=true]{background:#fff;box-shadow:0 2px 8px #101d3020;color:#122d4c}textarea{width:100%;min-height:116px;font:inherit;line-height:1.65;padding:13px;border:1px solid #b9c8da;border-radius:11px;resize:vertical}.feedback{font-size:.92rem;line-height:1.8;margin-top:12px;color:#29435d}.service{border-left:4px solid #9aaff0;padding:1px 0 2px 15px}.service p{font-size:.9rem;line-height:1.75;color:#526176}.inline{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.footer{font-size:.8rem;color:#758497;margin-top:27px;line-height:1.7}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header>
+<div class="eyebrow">ALPHA ENGLISH LAB · 音声教材の試聴版</div>
+<h1>英語音声を、実際に聞いて比較</h1>
+<p class="lead">同じ英文を別の声で聞き比べてください。再生速度を変えたり、英文を隠してディクテーションもできます。まずは端末の読み上げを試し、高品質AI音声の公式デモも比較できます。</p>
+</header>
+<section class="panel" aria-labelledby="lessonTitle">
+<h2 id="lessonTitle">① 英文を選ぶ</h2>
+<label for="lesson" class="form-label">試聴する英文</label>
+<select class="select" id="lesson">
+<option value="0">文型｜短文（約5秒）</option>
+<option value="1">不定詞｜短文（約5秒）</option>
+<option value="2">仮定法｜長めの文（約8秒）</option>
+<option value="3">会話の音声変化｜短文（約5秒）</option>
+</select>
+<div class="mode" role="group" aria-label="練習モード">
+<button type="button" id="listenMode" aria-pressed="true">英文を見ながら聞く</button>
+<button type="button" id="dictationMode" aria-pressed="false">英文を隠して聞く</button>
+</div>
+<div class="sample" id="sample" aria-live="polite"></div>
+<div class="jp" id="translation"></div>
+<div class="options">
+<div><label class="form-label" for="speed">再生速度</label><select id="speed" class="select"><option value="0.8">ゆっくり 0.8倍</option><option value="1" selected>標準 1.0倍</option><option value="1.15">やや速め 1.15倍</option></select></div>
+<div><label class="form-label" for="accent">希望する発音</label><select id="accent" class="select"><option value="en-US">アメリカ英語</option><option value="en-GB">イギリス英語</option></select></div>
+</div>
+</section>
+<section class="panel" aria-labelledby="listenTitle">
+<h2 id="listenTitle">② 端末の読み上げ音声を聞く</h2>
+<div class="player-grid">
+<div class="player">
+<div class="tag">音声 A · 端末の候補</div>
+<label class="form-label" for="voiceA">声を選ぶ</label>
+<select id="voiceA" class="select" aria-label="音声Aの声"></select>
+<button type="button" id="playA" class="btn primary play">▶ Aを再生</button>
+</div>
+<div class="player alt">
+<div class="tag">音声 B · 別の声で比較</div>
+<label class="form-label" for="voiceB">声を選ぶ</label>
+<select id="voiceB" class="select" aria-label="音声Bの声"></select>
+<button type="button" id="playB" class="btn purple play">▶ Bを再生</button>
+</div>
+</div>
+<div class="tool-row"><button type="button" class="btn" id="repeat">↻ Aを2回再生</button><button type="button" class="btn" id="stop">■ 停止</button></div>
+<p id="voiceNote" class="small">使用できる声を確認しています…</p>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" id="dictationPanel" hidden aria-labelledby="dictationTitle">
+<h2 id="dictationTitle">③ ディクテーションを試す</h2>
+<label for="answer" class="form-label">聞こえた英文を入力</label>
+<textarea id="answer" placeholder="聞こえた英文をここに入力します" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+<div class="tool-row"><button id="check" type="button" class="btn primary">答え合わせ</button><button id="showAnswer" type="button" class="btn">正解を表示</button><button id="clear" type="button" class="btn">やり直し</button></div>
+<div class="feedback" id="feedback" aria-live="polite"></div>
+</section>
+<section class="panel" aria-labelledby="aiTitle">
+<h2 id="aiTitle">③ 高品質AI音声も聞き比べる</h2>
+<div class="service">
+<h3>OpenAI.fm（公式・別サイト）</h3>
+<p>こちらは事前収録ではなく、実際にAIで音声を生成するデモです。同じ英文で比べるには、下の「英文をコピー」を押してからOpenAI.fmで貼り付け、声を選んで再生してください。</p>
+<div class="inline"><button id="copyText" type="button" class="btn">英文をコピー</button><a class="btn primary" href="https://www.openai.fm/" target="_blank" rel="noopener noreferrer">AI音声を試聴する ↗</a></div>
+<p class="small" id="copyStatus" role="status"></p>
+</div>
+<p class="small">※ このページ内のA/Bはどちらも<strong>端末・ブラウザの音声合成</strong>です。OpenAI.fmは別サービスのAI音声で、当サイトの自動再生に組み込んだものではありません。端末の声の数・発音・品質は環境によって異なります。</p>
+</section>
+<p class="footer">試作版です。再生には端末の読み上げ機能が必要です。音声はAIなどにより合成されるもので、人間が収録した音声とは限りません。入力したディクテーション答案は外部に送信されません。<br><a href="index.html">アルファ英語教材トップへ戻る</a></p>
+</main>
+<script>
+(() => {
+'use strict';
+const data=[
+{en:'The new student gave the teacher a letter after class.',ja:'新しく来た生徒は授業の後、先生に手紙を渡しました。'},
+{en:'Mika decided to leave early to catch the first train.',ja:'ミカは始発電車に乗るために早く出発することにしました。'},
+{en:'If I had known about the delay, I would have taken another train.',ja:'もし遅れのことを知っていたなら、別の電車に乗っていたでしょう。'},
+{en:'Could you tell me what you want to do after school?',ja:'放課後に何をしたいのか教えてくれますか。'}
+];
+const $ = id => document.getElementById(id);
+let mode='listen', voices=[], token=0;
+const synthSupported='speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const get = () => data[Number($('lesson').value)];
+const status = s => {$('status').textContent=s;};
+const note = s => {$('voiceNote').textContent=s;};
+function stop(){token++; if(synthSupported) speechSynthesis.cancel();}
+function render(){let d=mode==='dictation';$('listenMode').setAttribute('aria-pressed',String(!d));$('dictationMode').setAttribute('aria-pressed',String(d));$('dictationPanel').hidden=!d;$('sample').classList.toggle('is-hidden',d);$('sample').textContent=d?'英文は非表示です。聞こえた英文を書き取ってください。':get().en;$('translation').textContent=d?'':get().ja;$('answer').value='';$('feedback').textContent='';$('copyStatus').textContent='';}
+function available(){return voices.filter(v=>/^en(-|_)/i.test(v.lang)).filter(v=>v.name);}
+function loadVoices(){
+ if(!synthSupported){note('この端末では音声合成が利用できません。ChromeやSafariなどでお試しください。');$('playA').disabled=true;$('playB').disabled=true;return;}
+ voices=speechSynthesis.getVoices();
+ const en=available();
+ for(const [id,prefer] of [['voiceA',0],['voiceB',1]]){
+  const sel=$(id),before=sel.value;sel.textContent='';
+  if(!en.length){const opt=document.createElement('option');opt.value='';opt.textContent='端末標準の英語音声';sel.append(opt);continue;}
+  en.forEach((v,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=`${v.name} (${v.lang})${v.localService?' · 端末':''}`;sel.append(o);});
+  sel.value=before && Number(before)<en.length?before:String(Math.min(prefer,en.length-1));
+ }
+ note(en.length>1?`この端末で見つかった英語音声：${en.length}種類。A/Bを別の声にすると比較できます。`:en.length===1?'この端末では英語音声が1種類だけ利用可能です。A/Bは同じ声になります。':'端末の英語音声の一覧を取得できませんでした。再生時には標準音声を使用します。');
+}
+function speak(id,count=1){
+ if(!synthSupported){status('このブラウザには音声合成機能がありません。');return;}
+ stop();const call=token,selected=available(),k=$(id).value;let n=0;
+ const chosen=selected.length?selected[Number(k)]||selected[0]:null;
+ const lang=$('accent').value;
+ if(chosen&&chosen.lang.toLowerCase()!==lang.toLowerCase()) status('指定した発音と声の言語設定が異なります。声の設定を優先します。');
+ function next(){if(call!==token)return;if(n>=count){status('再生が終わりました。');return;}n++;
+ const u=new SpeechSynthesisUtterance(get().en);u.lang=chosen?.lang||lang;u.rate=Number($('speed').value);if(chosen)u.voice=chosen;
+ u.onstart=()=>{if(call===token)status(`再生中（${n}/${count}）`);};
+ u.onend=()=>{if(call===token) next();};
+ u.onerror=e=>{if(call===token && e.error!=='canceled'){status('音声が再生できませんでした。端末の音声設定を確認してください。');}};
+ speechSynthesis.speak(u);
+ }
+ next();
+}
+function normalize(s){return s.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9'\s]/g,'').replace(/\s+/g,' ').trim();}
+$('listenMode').addEventListener('click',()=>{mode='listen';stop();render()});
+$('dictationMode').addEventListener('click',()=>{mode='dictation';stop();render()});
+$('lesson').addEventListener('change',()=>{stop();render()});
+$('accent').addEventListener('change',()=>{const filtered=available().filter(v=>v.lang.toLowerCase()===$('accent').value.toLowerCase());if(filtered.length) {const all=available();$('voiceA').value=String(all.indexOf(filtered[0]));$('voiceB').value=String(all.indexOf(filtered[Math.min(1,filtered.length-1)]));} });
+$('playA').addEventListener('click',()=>speak('voiceA',1));
+$('playB').addEventListener('click',()=>speak('voiceB',1));
+$('repeat').addEventListener('click',()=>speak('voiceA',2));
+$('stop').addEventListener('click',()=>{stop();status('停止しました。')});
+$('check').addEventListener('click',()=>{const ans=normalize($('answer').value),ref=normalize(get().en);if(!ans){$('feedback').textContent='まず聞こえた英文を入力してください。';return;}$('feedback').textContent=ans===ref?'正解です。':`一致しません。正解：${get().en}`;});
+$('showAnswer').addEventListener('click',()=>{$('feedback').textContent=`正解：${get().en}`;});
+$('clear').addEventListener('click',()=>{$('answer').value='';$('feedback').textContent='';});
+$('copyText').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(get().en);$('copyStatus').textContent='英文をコピーしました。OpenAI.fmに貼り付けてください。';}
+ catch(e){$('copyStatus').textContent=`この環境では自動コピーできません。上の英文を選択してコピーしてください。`;}
+});
+if(synthSupported) speechSynthesis.addEventListener?.('voiceschanged',loadVoices);
+loadVoices();render();
+})();
+</script>
+</body>
+</html>
