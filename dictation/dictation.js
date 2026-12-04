@@ -7,7 +7,9 @@
   }
   function align(reference, input) {
     const gold = tokens(reference), answer = tokens(input);
-    const a = gold.map(x => x.toLowerCase()), b = answer.map(x => x.toLowerCase());
+    // Treat the unambiguous missing apostrophe in wasn't as typography, not lost negation.
+    const scoreKey = x => x.toLowerCase() === 'wasnt' ? "wasn't" : x.toLowerCase();
+    const a = gold.map(scoreKey), b = answer.map(scoreKey);
     const rows = a.length + 1, cols = b.length + 1;
     const cost = Array.from({ length: rows }, () => new Uint16Array(cols));
     for (let i = 1; i < rows; ++i) cost[i][0] = i;
