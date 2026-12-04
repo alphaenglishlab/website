@@ -38,13 +38,39 @@
   function playbackAllowed(mode, used, playing, ready) {
     return Boolean(ready && !playing && (mode === 'practice' || used === 0));
   }
-  const api = { tokens, align, playbackAllowed };
+  function exercise(item) {
+    if (item.sentenceCount === 1) return { format:'full', parts:[], targets:[item.text] };
+    if (!Number.isInteger(item.sentenceCount) || item.sentenceCount < 2 || !Array.isArray(item.blanks) || item.blanks.length < 1)
+      throw new Error('Missing exercise format: ' + item.id);
+    const parts = [], targets = [];
+    let cursor = 0;
+    for (const b of item.blanks) {
+      if (!Number.isInteger(b.start) || !Number.isInteger(b.end) || b.start < cursor || b.end <= b.start || b.end > item.text.length)
+        throw new Error('Invalid blank: ' + item.id);
+      parts.push(item.text.slice(cursor,b.start));
+      const phrase = item.text.slice(b.start,b.end);
+      if (!tokens(phrase).length) throw new Error('Empty blank: ' + item.id);
+      targets.push(phrase);
+      cursor = b.end;
+    }
+    parts.push(item.text.slice(cursor));
+    return { format:'cloze', parts, targets };
+  }
+  function gradeBlanks(targets, answers) {
+    if (targets.length !== answers.length) throw new Error('Mismatched blank count');
+    const fields = targets.map((target,i) => align(target,answers[i]));
+    const words = fields.reduce((n,f) => n+f.words,0);
+    const errors = fields.reduce((n,f) => n+f.errors,0);
+    return { fields, words, errors, score: words ? Math.max(0, Math.round(100*(words-errors)/words)) : 0,
+      correct: fields.filter(f => f.errors===0).length };
+  }
+  const api = { tokens, align, playbackAllowed, exercise, gradeBlanks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DictationGrade = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);
 
 
-window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library after school to return a book. It started raining while he was there, so he called his mom and asked her to pick him up.","translation":"ベンは放課後、本を返しに図書館へ行きました。図書館にいる間に雨が降り始めたので、お母さんに電話して迎えに来てくれるよう頼みました。","note":"while he was there の there は図書館を指します。pick him up は「彼を迎えに行く」という意味です。","audio":{"path":"audio/3-01.mp3"},"words":30},{"id":"3-02","level":"3","text":"Mia usually walks to school with her sister. On Friday, their dad drove them because they had to take two big boxes to school for the festival. One was full of books.","translation":"ミアはふだん、姉妹と歩いて学校へ行きます。金曜日は、お祭りのために大きな箱を二つ学校に持っていかなければならなかったので、お父さんが二人を車で送りました。箱の一つには本がぎっしり入っていました。","note":"drove them は「二人を車で送った」という意味です。One は前に出てきた二つの箱のうち一つを指します。","audio":{"path":"audio/3-02.mp3"},"words":32},{"id":"3-03","level":"3","text":"Last Saturday, Noah wanted to make sandwiches for his family, but there wasn't any bread at home. He found some rice and eggs instead, so he made fried rice for lunch.","translation":"先週の土曜日、ノアは家族にサンドイッチを作ろうと思いましたが、家にパンがありませんでした。代わりにごはんと卵があったので、昼食にチャーハンを作りました。","note":"there wasn't any bread の wasn't を落とすと意味が逆になります。instead は「その代わりに」です。","audio":{"path":"audio/3-03.mp3"},"words":31}];
+window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library after school to return a book. It started raining while he was there, so he called his mom and asked her to pick him up.","translation":"ベンは放課後、本を返しに図書館へ行きました。図書館にいる間に雨が降り始めたので、お母さんに電話して迎えに来てくれるよう頼みました。","note":"while he was there の there は図書館を指します。pick him up は「彼を迎えに行く」という意味です。","audio":{"path":"audio/3-01.mp3"},"words":30,"sentenceCount":2,"blanks":[{"start":40,"end":46,"note":"return a book は「本を返す」。図書館に行った目的を聞き取る箇所です。"},{"start":132,"end":143,"note":"「彼を迎えに行く」。代名詞 him を含めて、pick him up をひとまとまりで聞き取ります。"}]},{"id":"3-02","level":"3","text":"Mia usually walks to school with her sister. On Friday, their dad drove them because they had to take two big boxes to school for the festival. One was full of books.","translation":"ミアはふだん、姉妹と歩いて学校へ行きます。金曜日は、お祭りのために大きな箱を二つ学校に持っていかなければならなかったので、お父さんが二人を車で送りました。箱の一つには本がぎっしり入っていました。","note":"drove them は「二人を車で送った」という意味です。One は前に出てきた二つの箱のうち一つを指します。","audio":{"path":"audio/3-02.mp3"},"words":32,"sentenceCount":3,"blanks":[{"start":4,"end":11,"note":"「ふだんは」。金曜日だけ違う行動をした、という対比の目印です。"},{"start":90,"end":101,"note":"「持っていかなければならなかった」。いつもの登校と違った理由です。"},{"start":152,"end":159,"note":"full of books は「本でいっぱい」。of を含めて聞き取ります。"}]},{"id":"3-03","level":"3","text":"Last Saturday, Noah wanted to make sandwiches for his family, but there wasn't any bread at home. He found some rice and eggs instead, so he made fried rice for lunch.","translation":"先週の土曜日、ノアは家族にサンドイッチを作ろうと思いましたが、家にパンがありませんでした。代わりにごはんと卵があったので、昼食にチャーハンを作りました。","note":"there wasn't any bread の wasn't を落とすと意味が逆になります。instead は「その代わりに」です。","audio":{"path":"audio/3-03.mp3"},"words":31,"sentenceCount":2,"blanks":[{"start":72,"end":82,"note":"was not の短縮形に注意。パンが「なかった」という話の転換点です。"},{"start":126,"end":133,"note":"「その代わりに」。最初の予定と、実際に使った材料をつなぐ語です。"},{"start":146,"end":156,"note":"「チャーハン」。予定していた料理と、実際に作った料理を区別します。"}]}];
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
@@ -57,13 +83,14 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) saved = loaded;
   } catch { storageOk = false; }
   if (!storageOk) document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
-  let current, mode = 'practice', used = 0, active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false;
+  let current, activeExercise, blankFields = [], mode = 'practice', used = 0, active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false;
+  const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const progress = () => {
-    const data = saved[current.id];
+    const data = saved[attemptKey()];
     return data && typeof data === 'object' ? data : {};
   };
   function save(patch) {
-    saved[current.id] = { ...progress(), ...patch };
+    saved[attemptKey()] = { ...progress(), ...patch };
     if (storageOk) {
       try { localStorage.setItem(storeKey, JSON.stringify(saved)); } catch {
         storageOk = false;
@@ -104,12 +131,52 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   function audioPath(source) {
     return /^audio\/3-0[1-3]\.mp3$/.test(source?.path || '') ? source.path : null;
   }
+  function fields() { return activeExercise.format === 'cloze' ? blankFields : [answer]; }
+  function readAnswers() { return fields().map(input => input.value); }
+  function focusFirst() { fields()[0]?.focus(); }
+  function renderExercise() {
+    const cloze = activeExercise.format === 'cloze', passage = $('cloze-passage');
+    $('full-input').hidden = cloze;
+    $('cloze-input').hidden = !cloze;
+    answer.disabled = cloze;
+    blankFields = [];
+    passage.replaceChildren();
+    $('format-aid').textContent = cloze
+      ? '空欄 ' + activeExercise.targets.length + 'か所だけ入力します。音声は英文全体が流れます。'
+      : '聞こえた一文をすべて入力します。';
+    if (!cloze) return;
+    activeExercise.targets.forEach((_,i) => {
+      passage.append(document.createTextNode(activeExercise.parts[i]));
+      const box = document.createElement('span'), label = document.createElement('label'), field = document.createElement('input');
+      box.className = 'blank';
+      field.id = 'blank-' + (i+1);
+      label.htmlFor = field.id;
+      label.textContent = '空欄 ' + (i+1);
+      field.type = 'text';
+      field.lang = 'en';
+      field.maxLength = 120;
+      field.spellcheck = false;
+      field.autocomplete = 'off';
+      field.autocapitalize = 'off';
+      field.setAttribute('autocorrect','off');
+      field.enterKeyHint = i+1<activeExercise.targets.length ? 'next' : 'done';
+      field.setAttribute('aria-describedby','grading-info');
+      if (i+1<activeExercise.targets.length) field.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); blankFields[i+1]?.focus(); }
+      });
+      box.append(label,field);
+      passage.append(box);
+      blankFields.push(field);
+    });
+    passage.append(document.createTextNode(activeExercise.parts.at(-1)));
+  }
   function resetAttempt(loadDraft) {
     used = 0;
     sessionError = false;
     stop();
-    answer.value = loadDraft && typeof progress().draft === 'string' ? progress().draft.slice(0, 1200) : '';
-    if (!loadDraft) save({ draft: '' });
+    const draft = loadDraft && Array.isArray(progress().draft) ? progress().draft : [];
+    fields().forEach((input,i) => { input.value = typeof draft[i] === 'string' ? draft[i].slice(0,input.maxLength) : ''; });
+    if (!loadDraft) save({ draft: [] });
     $('result').hidden = true;
     $('notice').textContent = '';
     record();
@@ -118,6 +185,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   function selectItem() {
     stop();
     current = items.find(item => item.id === $('item').value);
+    activeExercise = DictationGrade.exercise(current);
+    renderExercise();
     const source = audioPath(current.audio);
     ready = Boolean(source);
     audio.removeAttribute('src');
@@ -183,12 +252,38 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     } else stop();
   });
   audio.addEventListener('error', () => { if (ready && audio.getAttribute('src')) playbackFailure(); });
+  function explainBlanks(data) {
+    const review=$('blank-review'), list=$('blank-responses');
+    const cloze=activeExercise.format==='cloze';
+    review.hidden=!cloze;
+    list.replaceChildren();
+    if(!cloze) return;
+    activeExercise.targets.forEach((target,i) => {
+      const row=document.createElement('li'), label=document.createElement('strong'), note=document.createElement('p');
+      const f=data?.fields[i];
+      label.textContent='空欄 '+(i+1)+'：'+target;
+      row.append(label);
+      if(f){
+        const status=document.createElement('p');
+        const values=f.ops.filter(x=>x.type!=='match').map(op=>op.type==='replace'?'違い：'+op.actual+' → '+op.expected:
+          op.type==='missing'?'抜け：'+op.expected:'余分：'+op.actual);
+        status.textContent=values.length?values.join(' / '):'正解';
+        row.append(status);
+      }
+      note.textContent=current.blanks[i].note;
+      row.append(note);
+      list.append(row);
+    });
+  }
   function result(data) {
+    const cloze=activeExercise.format==='cloze';
+    explainBlanks(data);
     $('score').textContent = data ? '一致度：' + data.score + '%' : '正解を表示しています。';
     const counts = { replace:0, missing:0, extra:0 };
     $('diff').replaceChildren();
-    if (data) for (const op of data.ops) {
+    if (data) for (const op of cloze ? data.fields.flatMap(f=>f.ops) : data.ops) {
       if (op.type in counts) ++counts[op.type];
+      if (cloze) continue;
       const li = document.createElement('li');
       li.className = op.type;
       li.lang = op.type === 'match' ? 'en' : 'ja';
@@ -197,7 +292,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
           op.type === 'missing' ? '抜け：' + op.expected : '余分：' + op.actual;
       $('diff').append(li);
     }
-    $('counts').textContent = data ? '違い ' + counts.replace + '｜抜け ' + counts.missing + '｜余分 ' + counts.extra : '';
+    $('counts').textContent = data ? (cloze ? data.correct + '/' + data.fields.length + 'か所正解｜' : '') + '違い ' + counts.replace + '｜抜け ' + counts.missing + '｜余分 ' + counts.extra : '';
     $('correct').textContent = current.text;
     $('translation').textContent = current.translation;
     $('note').textContent = current.note;
@@ -215,20 +310,23 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('play').addEventListener('click', () => begin(1));
   $('repeat').addEventListener('click', () => { if (mode === 'practice') begin(2); });
   $('stop').addEventListener('click', stop);
-  $('retry').addEventListener('click', () => { resetAttempt(false); answer.focus(); });
+  $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if (mode === 'practice' && $('result').hidden) result(null); });
-  answer.addEventListener('input', () => { save({ draft: answer.value }); $('notice').textContent = ''; });
+  $('attempt').addEventListener('input', () => { if (current) save({ draft: readAnswers() }); $('notice').textContent = ''; });
   $('attempt').addEventListener('submit', event => {
     event.preventDefault();
     if (!current) return;
-    if (!DictationGrade.tokens(answer.value).length) {
-      $('notice').textContent = '聞こえた英文を入力してください。';
-      answer.focus();
+    const drafts=readAnswers();
+    if (!drafts.some(x => DictationGrade.tokens(x).length)) {
+      $('notice').textContent = '聞こえた英語を入力してください。';
+      focusFirst();
       return;
     }
-    const output = DictationGrade.align(current.text, answer.value);
+    const output = activeExercise.format==='cloze'
+      ? DictationGrade.gradeBlanks(activeExercise.targets,drafts)
+      : DictationGrade.align(current.text,drafts[0]);
     const p = progress();
-    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: answer.value });
+    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts });
     record();
     result(output);
   });
