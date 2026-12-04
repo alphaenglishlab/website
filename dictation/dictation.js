@@ -35,9 +35,6 @@
     return { ops: ops.reverse(), errors, words: a.length,
       score: a.length ? Math.max(0, Math.round(100 * (a.length - errors) / a.length)) : 0 };
   }
-  function playbackAllowed(mode, used, playing, ready) {
-    return Boolean(ready && !playing && (mode === 'practice' || used === 0));
-  }
   function exercise(item) {
     if (item.sentenceCount === 1) return { format:'full', parts:[], targets:[item.text] };
     if (!Number.isInteger(item.sentenceCount) || item.sentenceCount < 2 || !Array.isArray(item.blanks) || item.blanks.length < 1)
@@ -64,7 +61,7 @@
     return { fields, words, errors, score: words ? Math.max(0, Math.round(100*(words-errors)/words)) : 0,
       correct: fields.filter(f => f.errors===0).length };
   }
-  const api = { tokens, align, playbackAllowed, exercise, gradeBlanks };
+  const api = { tokens, align, exercise, gradeBlanks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DictationGrade = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);
@@ -83,7 +80,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) saved = loaded;
   } catch { storageOk = false; }
   if (!storageOk) document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
-  let current, activeExercise, blankFields = [], mode = 'practice', used = 0, active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false;
+  let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false;
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const progress = () => {
     const data = saved[attemptKey()];
@@ -103,20 +100,17 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('record').textContent = p.attempts ? '採点済み：' + p.attempts + '回｜最高：' + p.best + '%' : 'まだ採点していません。';
   }
   function playbackAllowed() {
-    return ready && !sessionError && !active && (mode === 'practice' || used < maxPlays());
+    return ready && !sessionError && !active;
   }
-  function maxPlays() { return mode === 'part3' ? 2 : 1; }
   function controls() {
     const canPlay = playbackAllowed();
     $('play').disabled = !canPlay;
-    $('repeat').disabled = !canPlay || mode !== 'practice';
+    $('repeat').disabled = !canPlay;
     $('stop').disabled = !active;
-    $('reveal').disabled = mode !== 'practice' || !$('result').hidden;
+    $('reveal').disabled = !$('result').hidden;
     if (sessionError) $('audio-status').textContent = '音声の読み込みまたは再生ができませんでした。「新しく挑戦」で再試行できます。';
     else if (!ready) $('audio-status').textContent = 'この問題の音声を読み込めませんでした。';
     else if (active) $('audio-status').textContent = '音声を再生しています。';
-    else if (mode !== 'practice' && used >= maxPlays()) $('audio-status').textContent = 'この挑戦の再生は終了しました。';
-    else if (mode !== 'practice') $('audio-status').textContent = '残りの再生回数：' + (maxPlays() - used);
     else $('audio-status').textContent = '音声を再生できます。';
   }
   function stop() {
@@ -171,7 +165,6 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     passage.append(document.createTextNode(activeExercise.parts.at(-1)));
   }
   function resetAttempt(loadDraft) {
-    used = 0;
     sessionError = false;
     stop();
     const draft = loadDraft && Array.isArray(progress().draft) ? progress().draft : [];
@@ -199,11 +192,10 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     const choices = items.filter(item => item.level === level.value);
     select.replaceChildren();
     $('result').hidden = true;
-    $('mode-selector').hidden = !choices.length;
     $('practice-card').hidden = !choices.length;
     if (!choices.length) {
-      stop();
       ready = false;
+      stop();
       current = null;
       audio.removeAttribute('src');
       audio.load();
@@ -222,11 +214,10 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     sessionError = true;
     stop();
   }
-  async function playOne(first, sequence) {
+  async function playOne(sequence) {
     try {
       await audio.play();
       if (sequence !== ticket) return;
-      ++used;
       controls();
     } catch {
       if (sequence === ticket) playbackFailure();
@@ -238,7 +229,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     remaining = count - 1;
     const sequence = ++ticket;
     controls();
-    return playOne(true, sequence);
+    return playOne(sequence);
   }
   audio.addEventListener('ended', () => {
     if (active && remaining > 0) {
@@ -247,19 +238,19 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       timer = setTimeout(() => {
         if (!active || sequence !== ticket) return;
         audio.currentTime = 0;
-        playOne(false, sequence);
+        playOne(sequence);
       }, 900);
     } else stop();
   });
   audio.addEventListener('error', () => { if (ready && audio.getAttribute('src')) playbackFailure(); });
-  function explainBlanks(data) {
+  function showBlankAnswers(data) {
     const review=$('blank-review'), list=$('blank-responses');
     const cloze=activeExercise.format==='cloze';
     review.hidden=!cloze;
     list.replaceChildren();
     if(!cloze) return;
     activeExercise.targets.forEach((target,i) => {
-      const row=document.createElement('li'), label=document.createElement('strong'), note=document.createElement('p');
+      const row=document.createElement('li'), label=document.createElement('strong');
       const f=data?.fields[i];
       label.textContent='空欄 '+(i+1)+'：'+target;
       row.append(label);
@@ -270,14 +261,12 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
         status.textContent=values.length?values.join(' / '):'正解';
         row.append(status);
       }
-      note.textContent=current.blanks[i].note;
-      row.append(note);
       list.append(row);
     });
   }
   function result(data) {
     const cloze=activeExercise.format==='cloze';
-    explainBlanks(data);
+    showBlankAnswers(data);
     $('score').textContent = data ? '一致度：' + data.score + '%' : '正解を表示しています。';
     const counts = { replace:0, missing:0, extra:0 };
     $('diff').replaceChildren();
@@ -294,8 +283,6 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     }
     $('counts').textContent = data ? (cloze ? data.correct + '/' + data.fields.length + 'か所正解｜' : '') + '違い ' + counts.replace + '｜抜け ' + counts.missing + '｜余分 ' + counts.extra : '';
     $('correct').textContent = current.text;
-    $('translation').textContent = current.translation;
-    $('note').textContent = current.note;
     $('result').hidden = false;
     $('result').focus();
     controls();
@@ -303,15 +290,11 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('level').value = items[0]?.level || '3';
   $('level').addEventListener('change', populateItems);
   $('item').addEventListener('change', selectItem);
-  document.querySelectorAll('[name=mode]').forEach(input => input.addEventListener('change', event => {
-    mode = event.target.value;
-    stop(); // Changing modes stops playback, but never grants a second exam playback.
-  }));
   $('play').addEventListener('click', () => begin(1));
-  $('repeat').addEventListener('click', () => { if (mode === 'practice') begin(2); });
+  $('repeat').addEventListener('click', () => begin(2));
   $('stop').addEventListener('click', stop);
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
-  $('reveal').addEventListener('click', () => { if (mode === 'practice' && $('result').hidden) result(null); });
+  $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
   $('attempt').addEventListener('input', () => { if (current) save({ draft: readAnswers() }); $('notice').textContent = ''; });
   $('attempt').addEventListener('submit', event => {
     event.preventDefault();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>英検級別ディクテーション 試作 | アルファ英語教材</title>
-<meta name="description" content="英検3級相当の音声を聞いて書き取る無料の練習教材。採点・和訳・解説付き。">
+<meta name="description" content="英検3級相当の音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
 <style>
 :root{color-scheme:light;--ink:#16243a;--muted:#475569;--line:#d8e2ef;--bg:#f6f8fc;--accent:#164597;--surface:#fff;font:100%/1.55 system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -26,8 +26,6 @@ label{font-weight:650;display:block}
 select,textarea{display:block;width:100%;border:1px solid #71819c;border-radius:.5rem;background:white;color:var(--ink);font:inherit;padding:.55rem .7rem;margin-block-start:.25rem}
 select,button{min-height:2.75rem}
 textarea{min-height:7rem;resize:vertical}
-fieldset{border:1px solid var(--line);border-radius:.55rem;margin:.8rem 0}
-.option{display:inline-flex;align-items:center;gap:.45rem;min-height:2.75rem;margin-inline-end:.7rem;font-weight:500}
 button{border:1px solid transparent;border-radius:.55rem;padding:.45rem .8rem;font:inherit;font-weight:650;color:#fff;background:var(--accent);cursor:pointer}
 button.muted{background:#f2f6fd;color:#183c76;border-color:#b7cae5}
 button:disabled{opacity:.6;cursor:not-allowed}
@@ -38,7 +36,7 @@ button:disabled{opacity:.6;cursor:not-allowed}
 .diff li{padding:.18rem .42rem;border-radius:.3rem;max-width:100%;overflow-wrap:anywhere;background:#eef4ef}
 .diff .replace,.diff .missing{background:#fce5e5;color:#791919}
 .diff .extra{background:#fff0c4;color:#563c06}
-#correct,#translation,#note{overflow-wrap:anywhere}
+#correct{overflow-wrap:anywhere}
 .cloze-passage{font-size:1.08rem;line-height:2.4;overflow-wrap:anywhere}
 .blank{display:inline-flex;vertical-align:middle;align-items:center;gap:.25rem;border:1px solid #c5d6e9;border-radius:.5rem;padding:.15rem .3rem;margin:.2rem .15rem;max-width:100%;background:#e8f0ff;line-height:1.35}
 .blank label{font:650 .78rem/1.2 system-ui,sans-serif;flex:none;padding:.15rem}
@@ -74,12 +72,6 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <label for="item">問題<select id="item"><option value="3-01">第01問</option><option value="3-02">第02問</option><option value="3-03">第03問</option></select></label>
 </div>
 <p id="level-status" role="status">3級の練習問題3問を試せます。他の級は準備中です。</p>
-<fieldset id="mode-selector">
-<legend>モード</legend>
-<label class="option"><input type="radio" name="mode" value="practice" checked> 練習（何度でも再生）</label>
-<label class="option"><input type="radio" name="mode" value="part3"> 第3部を参考（2回まで）</label>
-<label class="option"><input type="radio" name="mode" value="exam"> 1回チャレンジ（練習用）</label>
-</fieldset>
 <p id="record" class="small"></p>
 </section>
 <section class="card" id="practice-card" aria-labelledby="play-title">
@@ -111,22 +103,18 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <p id="counts" class="small"></p>
 <ul id="diff" class="diff" aria-label="単語ごとの結果"></ul>
 <section id="blank-review" hidden aria-labelledby="blank-review-title">
-<h3 id="blank-review-title">空欄ごとの答えとポイント</h3><ol id="blank-responses"></ol>
+<h3 id="blank-review-title">空欄ごとの正解</h3><ol id="blank-responses"></ol>
 </section>
 <div id="solution">
 <h3>正解</h3>
 <p id="correct" lang="en"></p>
-<h3>和訳</h3>
-<p id="translation"></p>
-<h3>ポイント</h3>
-<p id="note"></p>
 </div>
 </section>
 <footer><p>答案と学習履歴はこのブラウザにのみ保存されます。音声はアメリカ英語の合成音声です。公式問題・公式音声は使用していません。</p><p><a href="credits.html">音声・教材について</a></p></footer>
 <noscript><p class="card">音声再生と採点にはJavaScriptが必要です。このページをChromeなどのブラウザで開いてください。</p></noscript>
 </main>
 
-<script defer src="dictation.js?v=cloze1"></script>
+<script defer src="dictation.js?v=cloze2-simple"></script>
 </body>
 </html>
 
