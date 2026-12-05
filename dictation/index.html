@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>英検級別ディクテーション 試作 | アルファ英語教材</title>
-<meta name="description" content="英検3級相当の音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
+<meta name="description" content="英検3級・第3部を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
 <style>
 :root{color-scheme:light;--ink:#16243a;--muted:#475569;--line:#d8e2ef;--bg:#f6f8fc;--accent:#164597;--surface:#fff;font:100%/1.55 system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -57,7 +57,7 @@ button:disabled{opacity:.6;cursor:not-allowed}
   <p class="brand">ALPHA ENGLISH LAB</p>
   <h1>英検級別ディクテーション</h1>
   <p>英語を聞いて、聞こえた言葉を書き取ります。英検の出題形式そのものではなく、級に合わせたオリジナル教材です。</p>
-  <p class="badge">体験版｜英検3級・第3部を参考にしたオリジナル3問</p>
+  <p class="badge">体験版｜英検3級・第3部を参考にしたオリジナル4問</p>
 </header>
 <section class="card" aria-labelledby="select-title">
 <h2 id="select-title">1. 級と問題を選ぶ</h2>
@@ -65,13 +65,13 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <label for="level">英検の級
 <select id="level" aria-describedby="level-status">
 <option value="5">5級（準備中）</option><option value="4">4級（準備中）</option>
-<option value="3" selected>3級（3問）</option>
+<option value="3" selected>3級（4問）</option>
 <option value="pre2">準2級（準備中）</option><option value="pre2plus">準2級プラス（準備中）</option>
 <option value="2">2級（準備中）</option><option value="pre1">準1級（準備中）</option><option value="1">1級（準備中）</option>
 </select></label>
-<label for="item">問題<select id="item"><option value="3-01">第01問</option><option value="3-02">第02問</option><option value="3-03">第03問</option></select></label>
+<label for="item">問題<select id="item"><option value="3-01">第01問</option><option value="3-02">第02問</option><option value="3-03">第03問</option><option value="3-04">第04問</option></select></label>
 </div>
-<p id="level-status" role="status">3級の練習問題3問を試せます。他の級は準備中です。</p>
+<p id="level-status" role="status">3級の練習問題4問を試せます。他の級は準備中です。</p>
 <p id="record" class="small"></p>
 </section>
 <section class="card" id="practice-card" aria-labelledby="play-title">
@@ -114,7 +114,7 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <noscript><p class="card">音声再生と採点にはJavaScriptが必要です。このページをChromeなどのブラウザで開いてください。</p></noscript>
 </main>
 
-<script defer src="dictation.js?v=media-retry1"></script>
+<script defer src="dictation.js?v=grade3-p3-4wav"></script>
 </body>
 </html>
 
