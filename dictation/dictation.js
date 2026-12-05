@@ -100,7 +100,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('record').textContent = p.attempts ? '採点済み：' + p.attempts + '回｜最高：' + p.best + '%' : 'まだ採点していません。';
   }
   function playbackAllowed() {
-    return ready && !sessionError && !active;
+    return ready && !active;
   }
   function controls() {
     const canPlay = playbackAllowed();
@@ -108,7 +108,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('repeat').disabled = !canPlay;
     $('stop').disabled = !active;
     $('reveal').disabled = !$('result').hidden;
-    if (sessionError) $('audio-status').textContent = '音声の読み込みまたは再生ができませんでした。「新しく挑戦」で再試行できます。';
+    if (sessionError) $('audio-status').textContent = '音声を再生できませんでした。接続を確認して、再生ボタンを押してください。';
     else if (!ready) $('audio-status').textContent = 'この問題の音声を読み込めませんでした。';
     else if (active) $('audio-status').textContent = '音声を再生しています。';
     else $('audio-status').textContent = '音声を再生できます。';
@@ -225,6 +225,9 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   }
   function begin(count) {
     if (!playbackAllowed()) return;
+    sessionError = false;
+    // A failed media resource remains failed until its selection is reset.
+    if (audio.error) audio.load();
     active = true;
     remaining = count - 1;
     const sequence = ++ticket;
