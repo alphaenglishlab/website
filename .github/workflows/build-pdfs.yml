@@ -1,0 +1,59 @@
+name: PDFを生成して公開
+
+# materials/（教材ソース）・scripts/（生成スクリプト）・このワークフロー
+# 自身が変更されたときだけ起動する。
+# ボットがコミットするのはPDFのみで、PDFはトリガーのパスに含まれない
+# ため、ボットのコミットで再び起動することはない（無限ループ防止）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "materials/**"
+      - "scripts/**"
+      - ".github/workflows/build-pdfs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同時実行による上書き競合を避けるため、直列に実行する
+concurrency:
+  group: build-pdfs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: リポジトリを取得
+        uses: actions/checkout@v4
+
+      - name: Python を用意
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: フォントと WeasyPrint のシステム依存を導入
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            fonts-noto-cjk fonts-liberation \
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b
+
+      - name: WeasyPrint を導入（ローカル再生成と同一版）
+        run: pip install weasyprint==70.0
+
+      - name: PDFを生成
+        run: python scripts/generate_pdfs.py
+
+      - name: 生成したPDFをコミット
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*.pdf'
+          if git diff --cached --quiet; then
+            echo "PDFに変更はありません。"
+          else
+            git commit -m "PDFを再生成（GitHub Actions）"
+            git push
+          fi
