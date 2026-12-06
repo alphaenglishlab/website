@@ -17,6 +17,7 @@ function finish(auto){
  phase='complete';clearInterval(timer);$('choices').disabled=true;check.disabled=true;
  status.textContent=auto?'解答時間が終わりました。':'解答を確定しました。';
  result.textContent=selected===null?'未解答です。正解：'+(Number(key)+1):selected===key?'正解です。':'不正解です。正解：'+(Number(key)+1);
+ const review=$('review');if(review)review.hidden=false;
 }
 start.addEventListener('click',async()=>{
  if(phase!=='ready')return;

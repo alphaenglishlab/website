@@ -1,0 +1,10 @@
+details.practice-review[hidden]{display:none}
+.practice-review{margin:1.15rem 0;background:#fff;border:1px solid #bac8d9;border-radius:.5rem}
+.practice-review summary{box-sizing:border-box;padding:.65rem .85rem;min-height:44px;cursor:pointer;font-weight:700;color:#164e85}
+.review-content{padding:0 .85rem .85rem;overflow-wrap:anywhere}
+.review-content h2{font-size:1.05rem;margin:1rem 0 .4rem}
+.review-pair{border-left:3px solid #d7e5f6;padding-left:.65rem;margin:.65rem 0}
+.review-pair p{margin:0 0 .15rem}
+.review-pair p[lang=en],.review-speaker,.review-content dt{font-weight:650}
+.review-content dl{margin:.35rem 0 0}
+.review-content dd{margin:0 0 .55rem}
