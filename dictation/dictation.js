@@ -245,8 +245,18 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     controls();
     return playOne(sequence);
   }
+  // A two-play session must not fire its second play after a history restore.
+  // Keep the exercise/answer and media position, but discard session timers.
+  window.addEventListener('pagehide', () => {
+    ++ticket;
+    clearTimeout(timer);
+    remaining = 0;
+    active = stopping = false;
+  });
+  window.addEventListener('pageshow', () => controls());
   audio.addEventListener('ended', () => {
-    if (active && remaining > 0) {
+    if (!active) return;
+    if (remaining > 0) {
       --remaining;
       const sequence = ticket;
       timer = setTimeout(() => {
