@@ -11,3 +11,6 @@
 .listening-controls button:disabled{opacity:.55;cursor:default}
 .listening-controls .lc-review{margin-top:.5rem}
 .listening-controls .lc-error{font-size:.9em;margin:.35rem 0 0}
+
+.listening-native-play{font:inherit;min-height:44px;padding:.35rem 1rem;border:1px solid #768eaa;border-radius:.45rem;background:#fff;color:#142941;cursor:pointer}
+.listening-native-play[hidden]{display:none}
