@@ -31,106 +31,230 @@
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
     const hasSource = () => !!(audio.getAttribute('src') || audio.querySelector('source[src]'));
     let isReviewPlay = false;
+    let nativePlay;
+    // The browser's built-in seekbar jumps before JavaScript can fade. Where
+    // this was the only player (PDF companion), keep native controls as a
+    // no-JS fallback and funnel normal use through the same smooth seek path.
+    if (audio.dataset.listeningControls === 'native' && audio.controls) {
+      nativePlay = document.createElement('button');
+      nativePlay.type = 'button';
+      nativePlay.className = 'listening-native-play';
+      audio.before(nativePlay);
+      nativePlay.addEventListener('click', async () => {
+        error.hidden = true;
+        if (!audio.paused) { audio.pause(); return; }
+        try {
+          if (audio.error) audio.load();
+          await audio.play();
+        } catch { box.open = true; error.textContent = '再生できませんでした。もう一度お試しください。'; error.hidden = false; }
+      });
+      audio.controls = false;
+    }
     function update() {
       box.hidden = !hasSource();
+      if (nativePlay) {
+        nativePlay.hidden = !hasSource();
+        nativePlay.textContent = audio.paused ? '再生する' : '一時停止';
+      }
       const seekable = loaded() && !audio.error;
       slider.disabled = back.disabled = !seekable;
       slider.max = seekable ? String(Math.max(0, audio.duration - 0.15)) : '0';
-      slider.value = String(seekable ? (queuedTarget ?? audio.currentTime) : 0);
-      slider.setAttribute('aria-valuetext', format(queuedTarget ?? audio.currentTime));
-      clock.value = format(queuedTarget ?? audio.currentTime) + ' / ' + format(audio.duration);
+      slider.value = String(seekable ? ((pending?.position) ?? audio.currentTime) : 0);
+      slider.setAttribute('aria-valuetext', format((pending?.position) ?? audio.currentTime));
+      clock.value = format((pending?.position) ?? audio.currentTime) + ' / ' + format(audio.duration);
       back.disabled = !seekable || audio.currentTime <= 0;
       replay.hidden = !(review && !review.hidden);
       replay.disabled = !seekable;
       replay.textContent = isReviewPlay && !audio.paused ? '聞き直しを一時停止' : 'この位置から聞き直す';
     }
-    let mixer, serial = 0, settleTimer, fadeTimer, queuedTarget = null;
+    // A single transaction owns both position and speed changes. In particular, a
+    // seeked event from an older touch/input must never unmute a newer seek.
+    let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade;
+    let nativeBase = null, nativeCanFade, resetOnResume = false;
+    const running = () => !audio.paused && !audio.ended;
+    const sourceKey = () => audio.currentSrc || audio.getAttribute('src') || audio.querySelector('source')?.src;
     function fromSameOrigin() {
-      try { return /^https?:$/.test(location.protocol) &&
-        new URL(audio.currentSrc || audio.src || audio.querySelector('source')?.src, location.href).origin === location.origin; }
-      catch { return false; }
-    }
-    function seekMixer() {
-      if (mixer || !AudioContextClass || !fromSameOrigin()) return;
       try {
-        context ||= new AudioContextClass();
-        if (context.state !== 'running') {
-          context.resume().catch(() => {});
-          return;
-        }
+        return /^https?:$/.test(location.protocol) &&
+          new URL(sourceKey(), location.href).origin === location.origin;
+      } catch { return false; }
+    }
+    function connectMixer() {
+      if (mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
+      try {
         const gain = context.createGain();
         gain.connect(context.destination);
-        const source = context.createMediaElementSource(audio);
-        source.connect(gain);
+        context.createMediaElementSource(audio).connect(gain);
         mixer = gain.gain;
-      } catch { /* Keep native playback on browsers where mixer creation is unavailable. */ }
+        context.addEventListener('statechange', () => {
+          if (resetOnResume && context.state === 'running' && !pending) {
+            resetOnResume = false;
+            ramp(1, 30);
+          }
+        });
+      } catch { /* Use the native player if routing isn't available. */ }
     }
-    function ramp(to, seconds) {
-      if (!mixer || context.state !== 'running') return;
-      const now = context.currentTime;
-      if (mixer.cancelAndHoldAtTime) mixer.cancelAndHoldAtTime(now);
-      else {
-        const current = mixer.value;
-        mixer.cancelScheduledValues(now);
-        mixer.setValueAtTime(current, now);
+    function prepareMixer() {
+      if (mixer && context.state === 'running') return undefined;
+      if (!AudioContextClass || !fromSameOrigin()) return undefined;
+      try {
+        context ||= new AudioContextClass();
+        if (context.state === 'running') {
+          connectMixer();
+          return undefined;
+        }
+        resumeJob ||= Promise.resolve(context.resume()).then(connectMixer, () => {}).finally(() => { resumeJob = null; });
+        return resumeJob;
+      } catch { return undefined; }
+    }
+    function ramp(to, ms) {
+      if (mixer && context.state === 'running') {
+        const now = context.currentTime;
+        if (mixer.cancelAndHoldAtTime) mixer.cancelAndHoldAtTime(now);
+        else {
+          const current = mixer.value;
+          mixer.cancelScheduledValues(now);
+          mixer.setValueAtTime(current, now);
+        }
+        mixer.linearRampToValueAtTime(to, now + ms / 1000);
+        return true;
       }
-      mixer.linearRampToValueAtTime(to, now + seconds);
+      // On some platforms the setter is ignored. Don't mute/unmute abruptly to
+      // emulate a fade; that can itself make a click.
+      if (mixer || nativeCanFade === false || !running()) return false;
+      const original = audio.volume;
+      if (nativeBase === null) {
+        if (!original || audio.muted) return false;
+        nativeBase = original;
+      }
+      const from = audio.volume, target = nativeBase * to;
+      if (Math.abs(from - target) < .0001) {
+        if (to === 1) nativeBase = null;
+        return true;
+      }
+      clearInterval(fallbackFade);
+      const start = performance.now();
+      const step = () => {
+        const f = Math.min(1, (performance.now() - start) / ms);
+        const next = from + (target - from) * f;
+        try {
+          audio.volume = Math.min(1, Math.max(0, next));
+          if (Math.abs(audio.volume - next) > .005) throw Error('unsupported volume');
+        } catch {
+          nativeCanFade = false;
+          clearInterval(fallbackFade);
+          restoreNative();
+          return;
+        }
+        if (f >= 1) {
+          clearInterval(fallbackFade);
+          if (to === 1) nativeBase = null;
+        }
+      };
+      fallbackFade = setInterval(step, 6);
+      return true;
+    }
+    function restoreNative() {
+      if (nativeBase !== null) {
+        try { audio.volume = nativeBase; } catch {}
+        nativeBase = null;
+      }
     }
     function cancelPending() {
       ++serial;
-      clearTimeout(settleTimer);
-      clearTimeout(fadeTimer);
-      queuedTarget = null;
-      ramp(1, 0.022);
-    }
-    function seek(value) {
-      if (!loaded() || !Number.isFinite(value)) return;
-      const target = Math.min(Math.max(0, value), Math.max(0, audio.duration - 0.15));
-      if (Math.abs(audio.currentTime - target) < 0.03 && queuedTarget === null) return;
-      const playing = !audio.paused && !audio.ended;
-      const current = ++serial;
-      const src = audio.currentSrc;
-      clearTimeout(settleTimer);
-      clearTimeout(fadeTimer);
-      queuedTarget = target;
-      const smooth = playing && mixer && context.state === 'running';
-      let done = false;
-      const finish = () => {
-        if (done || current !== serial || audio.currentSrc !== src) return;
-        done = true;
-        clearTimeout(settleTimer);
-        queuedTarget = null;
-        if (smooth) ramp(1, 0.024);
-        update();
-      };
-      const jump = () => {
-        if (current !== serial || src !== audio.currentSrc) return;
-        audio.addEventListener('seeked', finish, {once:true});
-        settleTimer = setTimeout(finish, 450);
-        try { audio.currentTime = target; }
-        catch { finish(); }
-      };
-      if (smooth) {
-        ramp(0, 0.016);
-        fadeTimer = setTimeout(jump, 22);
-      } else jump();
+      clearTimeout(delay);
+      clearInterval(fallbackFade);
+      pending = null;
+      if (nativeBase !== null) restoreNative();
+      if (mixer) {
+        if (context.state === 'running') ramp(1, 30);
+        else resetOnResume = true;
+      }
+      // A pause or source replacement must never leave controls showing a
+      // requested rate that was not actually applied.
+      rate.value = String(audio.playbackRate);
       update();
     }
-    // Create/resume while a real user gesture is available. During normal playback the
-    // mixer changes no levels. Slider events while dragging are consolidated by seek().
-    box.querySelector('summary').addEventListener('click', seekMixer);
-    slider.addEventListener('pointerdown', seekMixer);
-    slider.addEventListener('keydown', seekMixer);
-    slider.addEventListener('input', () => { seekMixer(); seek(Number(slider.value)); });
-    back.addEventListener('click', () => { seekMixer(); seek((queuedTarget ?? audio.currentTime) - 5); });
+    function applyRate(value) {
+      if ('preservesPitch' in audio) audio.preservesPitch = true;
+      if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
+      try { audio.playbackRate = value; } catch {}
+    }
+    function request(position, speed, debounce = 0) {
+      if (position !== null && (!loaded() || !Number.isFinite(position))) return;
+      const target = position === null ? null : Math.min(Math.max(0, position), Math.max(0, audio.duration - 0.15));
+      if (target !== null && Math.abs(audio.currentTime - target) < 0.03 && !pending && speed === null) return;
+      // Carry over the latest position/speed if the other control is changed
+      // while a fade or drag is already in flight.
+      const next = { src: sourceKey(), position: target ?? pending?.position ?? null, speed: speed ?? pending?.speed ?? null };
+      const current = ++serial;
+      clearTimeout(delay);
+      pending = next;
+      const valid = () => current === serial && next.src === sourceKey();
+      const initial = running();
+      // Enter resume() during the gesture, rather than after a timeout. A
+      // bounded fallback ensures operation on devices that decline Web Audio.
+      const prep = initial ? prepareMixer() : undefined;
+      const complete = (smoothed, usedNative) => {
+        if (!valid()) return;
+        pending = null;
+        if (smoothed) {
+          if (usedNative) {
+            if (!ramp(1, 45)) restoreNative();
+          } else ramp(1, 45);
+        }
+        rate.value = String(audio.playbackRate);
+        update();
+      };
+      const change = (smoothed, usedNative) => {
+        if (!valid()) return;
+        if (next.speed !== null) applyRate(next.speed);
+        if (next.position !== null) {
+          try { audio.currentTime = next.position; }
+          catch { complete(smoothed, usedNative); return; }
+        }
+        if (!smoothed || !running()) { complete(smoothed, usedNative); return; }
+        const changedAt = performance.now();
+        const baseline = next.position ?? audio.currentTime;
+        const settle = () => {
+          if (!valid()) return;
+          const elapsed = performance.now() - changedAt;
+          // "seeked" can precede delivery of usable audio, so wait for
+          // continuous post-change media time rather than that event alone.
+          const active = !audio.seeking && audio.readyState >= 3 &&
+            audio.currentTime >= baseline + .022;
+          if ((elapsed >= 34 && active) || elapsed >= 8000) complete(true, usedNative);
+          else delay = setTimeout(settle, 12);
+        };
+        delay = setTimeout(settle, 30);
+      };
+      const start = () => {
+        if (!valid()) return;
+        if (!running()) { change(false, false); return; }
+        const usingNative = !(mixer && context.state === 'running');
+        const smoothed = ramp(0, 25);
+        if (smoothed) delay = setTimeout(() => change(true, usingNative), usingNative ? 38 : 32);
+        else change(false, false);
+      };
+      if (!initial) change(false, false);
+      else {
+        delay = setTimeout(() => {
+          if (prep) Promise.race([prep, new Promise(resolve => setTimeout(resolve, 190))]).then(start);
+          else start();
+        }, debounce);
+      }
+      update();
+    }
+    box.querySelector('summary').addEventListener('click', prepareMixer);
+    slider.addEventListener('pointerdown', prepareMixer);
+    slider.addEventListener('keydown', prepareMixer);
+    slider.addEventListener('input', () => request(Number(slider.value), null, 55));
+    slider.addEventListener('change', () => request(Number(slider.value), null));
+    back.addEventListener('click', () => request((pending?.position ?? audio.currentTime) - 5, null));
     audio.addEventListener('pause', cancelPending);
     audio.addEventListener('emptied', cancelPending);
     audio.addEventListener('error', cancelPending);
-    rate.addEventListener('change', () => {
-      if ('preservesPitch' in audio) audio.preservesPitch = true;
-      if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
-      try { audio.playbackRate = Number(rate.value); } catch {}
-    });
+    rate.addEventListener('change', () => request(null, Number(rate.value)));
     box.addEventListener('toggle', () => {
       if (box.open && hasSource() && !loaded() && audio.paused && !audio.error) audio.preload = 'metadata';
     });
