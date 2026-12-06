@@ -7,12 +7,12 @@
 <link rel="stylesheet" href="../material-navigation.css">
 <script>
   const grade = new URLSearchParams(location.search).get('grade');
-  if (grade === '3' || grade === 'pre2') location.replace('practice.html?grade=' + grade);
+  if (['3','pre2','pre1'].includes(grade)) location.replace('practice.html?grade=' + grade);
 </script>
 </head>
 <body><main>
 <nav aria-label="現在の位置"><a href="../eiken/">英検</a> / ディクテーション</nav>
 <header><h1>英検ディクテーション</h1><p>練習する級を選んでください。</p></header>
-<ul class="grid" aria-label="公開中の級"><li><a class="card" href="practice.html?grade=pre2"><span class="title">準2級</span><span class="desc">1問</span></a></li><li><a class="card" href="practice.html?grade=3"><span class="title">3級</span><span class="desc">4問</span></a></li></ul>
+<ul class="grid" aria-label="公開中の級"><li><a class="card" href="practice.html?grade=pre1"><span class="title">準1級</span><span class="desc">1問</span></a></li><li><a class="card" href="practice.html?grade=pre2"><span class="title">準2級</span><span class="desc">1問</span></a></li><li><a class="card" href="practice.html?grade=3"><span class="title">3級</span><span class="desc">4問</span></a></li></ul>
 <p>ほかの級は準備中です。</p>
 </main></body></html>
