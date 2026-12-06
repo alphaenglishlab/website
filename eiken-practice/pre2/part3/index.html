@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>英検準2級 リスニング第3部｜本番形式の練習</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<p class="flag"><a href="../../">英検の練習問題</a> / 準2級・第3部</p>
+<h1>英検準2級 リスニング第3部</h1>
+<p>本文と設問はそれぞれ一度だけ流れます。設問が終わったら、10秒以内に最も適切な答えを選んでください。</p>
+<p>問題 1 / 1</p>
+<button id="start" type="button">放送を始める</button>
+<audio id="audio" src="pre2-p3-01.wav" preload="metadata"></audio>
+<p id="status" role="status">放送を始める前に選択肢を読めます。</p>
+<p id="time" hidden>解答の残り時間 <output id="seconds">10</output> 秒</p>
+<form id="quiz" data-key="2" data-seconds="10">
+<fieldset id="choices"><legend>選択肢</legend><label><input name="ans" type="radio" value="0" /> <span>1. She helped another volunteer walk the dogs.</span></label><label><input name="ans" type="radio" value="1" /> <span>2. She showed some visitors around the shelter.</span></label><label><input name="ans" type="radio" value="2" /> <span>3. She learned how to prepare food for the animals.</span></label><label><input name="ans" type="radio" value="3" /> <span>4. She cleaned the place where the dogs slept.</span></label></fieldset>
+<button id="check" type="submit" disabled>解答を確定</button>
+</form>
+<p id="result" class="result" role="status"></p>
+<p><a href="../../../dictation/?grade=pre2">準2級ディクテーション（別教材）</a></p>
+<small>日本英語検定協会の<a href="https://www.eiken.or.jp/eiken/exam/grade_p2/">準2級の公開過去問</a>を参考にしたオリジナル問題です。公式教材ではありません。読み上げ：Kitten TTS 2 Mini（Apache-2.0）。</small>
+</main><script defer src="practice.js"></script></body></html>
