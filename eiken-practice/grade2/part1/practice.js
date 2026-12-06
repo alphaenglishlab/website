@@ -2,6 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id),audio=$('audio'), start=$('start'),check=$('check'),form=$('quiz'), status=$('status'), result=$('result');
 const key=String(form.dataset.key), seconds=Number(form.dataset.seconds);
+let playTicket=0;
 let phase='ready', deadline=0, timer=0, marked=null;
 const currentChoice=()=>new FormData(form).get('ans');
 function tick(){
@@ -21,17 +22,32 @@ function finish(auto){
 }
 start.addEventListener('click',async()=>{
  if(phase!=='ready')return;
+ const ticket=++playTicket;
  phase='loading';start.disabled=true;status.textContent='音声を読み込んでいます。';
  try {
   if(audio.error)audio.load();
   await audio.play();
  }
  catch {
-  if(phase==='loading'){phase='ready';start.disabled=false;status.textContent='再生できませんでした。もう一度お試しください。';}
+  if(ticket===playTicket&&phase==='loading'){phase='ready';start.disabled=false;status.textContent='再生できませんでした。もう一度お試しください。';}
  }
 });
 audio.addEventListener('playing',()=>{
  if(phase==='loading'){phase='playing';status.textContent='放送中です。';}
+});
+// Only an interrupted broadcast can be started again after history returns.
+// Keep the media position; never auto-play or reset an answer clock/result.
+window.addEventListener('pagehide',()=>{
+ if(phase!=='loading' && (phase!=='playing' || audio.ended))return;
+ ++playTicket;
+ phase='interrupted';
+});
+window.addEventListener('pageshow',()=>{
+ if(phase!=='interrupted')return;
+ phase='ready';
+ start.disabled=false;
+ start.textContent=audio.currentTime>0?'放送を再開する':'放送を始める';
+ status.textContent='放送は一時停止しています。続けるにはボタンを押してください。';
 });
 audio.addEventListener('ended',()=>{
  if(phase!=='playing')return;

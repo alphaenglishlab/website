@@ -42,6 +42,7 @@
       nativePlay.className = 'listening-native-play';
       audio.before(nativePlay);
       nativePlay.addEventListener('click', async () => {
+        if (departure || parked) return;
         error.hidden = true;
         if (!audio.paused) { smoothPause(); return; }
         try {
@@ -71,7 +72,8 @@
     }
     // A single transaction owns both position and speed changes. In particular, a
     // seeked event from an older touch/input must never unmute a newer seek.
-    let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade;
+    let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade, prepTimer;
+    let departure, parked = false, parkDone, lifecycle = 0;
     let pauseDone = null, quietUntil = 0, releaseTimer;
     let nativeBase = null, nativeCanFade, resetOnResume = false;
     const running = () => !audio.paused && !audio.ended;
@@ -83,14 +85,14 @@
       } catch { return false; }
     }
     function connectMixer() {
-      if (mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
+      if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
       try {
         const gain = context.createGain();
         gain.connect(context.destination);
         context.createMediaElementSource(audio).connect(gain);
         mixer = gain.gain;
         context.addEventListener('statechange', () => {
-          if (resetOnResume && context.state === 'running' && !pending && !pauseDone) {
+          if (!departure && !parked && resetOnResume && context.state === 'running' && !pending && !pauseDone) {
             resetOnResume = false;
             restoreOutput();
           }
@@ -98,6 +100,7 @@
       } catch { /* Use the native player if routing isn't available. */ }
     }
     function prepareMixer() {
+      if (departure || parked) return undefined;
       if (mixer && context.state === 'running') return undefined;
       if (!AudioContextClass || !fromSameOrigin()) return undefined;
       try {
@@ -106,7 +109,13 @@
           connectMixer();
           return undefined;
         }
-        resumeJob ||= Promise.resolve(context.resume()).then(connectMixer, () => {}).finally(() => { resumeJob = null; });
+        if (!resumeJob) {
+          const started = lifecycle;
+          const job = Promise.resolve(context.resume()).then(() => {
+            if (started === lifecycle) connectMixer();
+          }, () => {}).finally(() => { if (resumeJob === job) resumeJob = null; });
+          resumeJob = job;
+        }
         return resumeJob;
       } catch { return undefined; }
     }
@@ -165,6 +174,7 @@
     }
     function restoreOutput() {
       clearTimeout(releaseTimer);
+      if (departure || parked) return;
       const quiet = quietUntil - performance.now();
       if (quiet > 0) {
         releaseTimer = setTimeout(restoreOutput, quiet + 1);
@@ -177,12 +187,29 @@
         else resetOnResume = true;
       }
     }
-    function cancelPending() {
-      const finish = pauseDone;
-      pauseDone = null;
+    function cancelTimers() {
       ++serial;
       clearTimeout(delay);
+      clearTimeout(prepTimer);
       clearInterval(fallbackFade);
+    }
+    function waitForMixer(prep, limit, start, current) {
+      if (!prep) { start(); return; }
+      let settled = false;
+      const finish = () => {
+        if (settled || current !== serial) return;
+        settled = true;
+        clearTimeout(prepTimer);
+        start();
+      };
+      prepTimer = setTimeout(finish, limit);
+      prep.then(finish);
+    }
+    function cancelPending() {
+      if (departure || parked) return;
+      const finish = pauseDone;
+      pauseDone = null;
+      cancelTimers();
       pending = null;
       restoreOutput();
       // A pause or source replacement must never leave controls showing a
@@ -197,15 +224,15 @@
       try { audio.playbackRate = value; } catch {}
     }
     function request(position, speed, debounce = 0) {
-      if (pauseDone) return; // A user stop/pause takes priority over any trailing drag.
+      if (departure || parked || pauseDone) return; // A user stop/pause takes priority over any trailing drag.
       if (position !== null && (!loaded() || !Number.isFinite(position))) return;
       const target = position === null ? null : Math.min(Math.max(0, position), Math.max(0, audio.duration - 0.15));
       if (target !== null && Math.abs(audio.currentTime - target) < 0.03 && !pending && speed === null) return;
       // Carry over the latest position/speed if the other control is changed
       // while a fade or drag is already in flight.
       const next = { src: sourceKey(), position: target ?? pending?.position ?? null, speed: speed ?? pending?.speed ?? null };
-      const current = ++serial;
-      clearTimeout(delay);
+      cancelTimers();
+      const current = serial;
       pending = next;
       const valid = () => current === serial && next.src === sourceKey();
       const initial = running();
@@ -266,17 +293,16 @@
       if (!initial) change(false, false);
       else {
         delay = setTimeout(() => {
-          if (prep) Promise.race([prep, new Promise(resolve => setTimeout(resolve, 190))]).then(start);
-          else start();
+          waitForMixer(prep, 190, start, current);
         }, debounce);
       }
       update();
     }
     function smoothPause(done = () => {}) {
-      if (pauseDone) return;
+      if (departure || parked || pauseDone) return;
       if (!running()) { audio.pause(); done(); return; }
-      const current = ++serial;
-      clearTimeout(delay);
+      cancelTimers();
+      const current = serial;
       pending = null;
       pauseDone = done;
       const prep = prepareMixer();
@@ -293,12 +319,75 @@
       const start = () => {
         if (current !== serial) return;
         const useMixer = mixer && context.state === 'running';
-        if (ramp(0, 28)) delay = setTimeout(finish, useMixer ? 34 : 42);
-        else finish();
+        if (!ramp(0, 28)) { finish(); return; }
+        if (!useMixer) { delay = setTimeout(finish, 42); return; }
+        // The system clock can advance ahead of the mixer render clock.
+        // Leave 16 ms after the nominal fade for rendered output to settle.
+        const closeAt = context.currentTime + .044;
+        const closeLimit = performance.now() + 105;
+        const close = () => {
+          if (current !== serial) return;
+          if (context.state === 'running' && context.currentTime < closeAt &&
+              performance.now() < closeLimit) delay = setTimeout(close, 8);
+          else finish();
+        };
+        delay = setTimeout(close, 48);
       };
-      if (prep) Promise.race([prep, new Promise(resolve => setTimeout(resolve, 140))]).then(start);
-      else start();
+      waitForMixer(prep, 140, start, current);
     }
+    // Observe native history traversal only; do not intercept navigation,
+    // manipulate history, block unloading, or respond just to tab visibility.
+    function clearForDeparture() {
+      cancelTimers();
+      clearTimeout(releaseTimer);
+      ++lifecycle;
+      resumeJob = null;
+      pending = null;
+      if (pauseDone) parkDone = pauseDone;
+      pauseDone = null;
+      rate.value = String(audio.playbackRate);
+      update();
+    }
+    window.navigation?.addEventListener('navigate', event => {
+      if (parked || event.navigationType !== 'traverse' ||
+          event.destination.sameDocument || event.signal.aborted) return;
+      // Same-origin traversal can provide early notice. Other browsers and
+      // routes can go straight to pagehide, with no time for a ramp.
+      const token = {};
+      departure = token;
+      clearForDeparture();
+      if (running()) ramp(0, 24); // only an already available mixer/native path
+      event.signal.addEventListener('abort', () => {
+        if (departure !== token || parked) return;
+        departure = null;
+        clearInterval(fallbackFade);
+        const finish = parkDone;
+        parkDone = null;
+        // Carry through an actual Stop click but never initiate playback.
+        if (finish) smoothPause(finish);
+        else restoreOutput();
+        update();
+      }, { once: true });
+    });
+    window.addEventListener('pagehide', () => {
+      parked = true;
+      departure = null;
+      clearForDeparture();
+      if (!audio.paused) audio.pause();
+    });
+    window.addEventListener('pageshow', () => {
+      if (!parked) return;
+      if (!audio.paused) audio.pause();
+      parked = false;
+      departure = null;
+      const finish = parkDone;
+      parkDone = null;
+      quietUntil = 0;
+      restoreOutput();
+      finish?.();
+      update();
+    });
+    audio.addEventListener('play', () => { if (parked) audio.pause(); });
     // Pages with their own stop button can clean up only after the quiet pause.
     audio.alphaPauseSmooth = smoothPause;
     box.querySelector('summary').addEventListener('click', prepareMixer);
@@ -326,7 +415,7 @@
       watch.observe(review,{attributes:true,attributeFilter:['hidden']});
     }
     replay.addEventListener('click', async () => {
-      if (replay.hidden || !loaded()) return;
+      if (departure || parked || replay.hidden || !loaded()) return;
       error.hidden = true;
       if (isReviewPlay && !audio.paused) { smoothPause(); return; }
       if (audio.currentTime >= audio.duration - 0.15) audio.currentTime = 0;
