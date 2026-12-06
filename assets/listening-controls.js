@@ -21,11 +21,12 @@
       '<option value="0.75">0.75倍</option><option value="0.85">0.85倍</option><option value="1" selected>1.0倍（標準）</option>' +
       '<option value="1.15">1.15倍</option><option value="1.25">1.25倍</option></select></label></div>' +
       '<button type="button" class="lc-review" hidden>この位置から聞き直す</button>' +
+      '<p class="lc-buffer" role="status" hidden>指定した位置から再生できるよう、読み込んでいます。</p>' +
       '<p class="lc-error" role="status" hidden></p></div>';
     audio.after(box);
     const slider = box.querySelector('input'), back = box.querySelector('.lc-back'),
       rate = box.querySelector('.lc-rate'), clock = box.querySelector('output'), replay = box.querySelector('.lc-review'),
-      error = box.querySelector('.lc-error');
+      error = box.querySelector('.lc-error'), buffer = box.querySelector('.lc-buffer');
     const reviewId = audio.dataset.listeningReview;
     const review = reviewId ? document.getElementById(reviewId) : null;
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
@@ -52,6 +53,7 @@
     }
     function update() {
       box.hidden = !hasSource();
+      buffer.hidden = !pending?.buffering;
       if (nativePlay) {
         nativePlay.hidden = !hasSource();
         nativePlay.textContent = audio.paused ? '再生する' : '一時停止';
@@ -70,7 +72,7 @@
     // A single transaction owns both position and speed changes. In particular, a
     // seeked event from an older touch/input must never unmute a newer seek.
     let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade;
-    let pauseDone = null;
+    let pauseDone = null, quietUntil = 0, releaseTimer;
     let nativeBase = null, nativeCanFade, resetOnResume = false;
     const running = () => !audio.paused && !audio.ended;
     const sourceKey = () => audio.currentSrc || audio.getAttribute('src') || audio.querySelector('source')?.src;
@@ -88,9 +90,9 @@
         context.createMediaElementSource(audio).connect(gain);
         mixer = gain.gain;
         context.addEventListener('statechange', () => {
-          if (resetOnResume && context.state === 'running' && !pending) {
+          if (resetOnResume && context.state === 'running' && !pending && !pauseDone) {
             resetOnResume = false;
-            ramp(1, 30);
+            restoreOutput();
           }
         });
       } catch { /* Use the native player if routing isn't available. */ }
@@ -161,6 +163,20 @@
         nativeBase = null;
       }
     }
+    function restoreOutput() {
+      clearTimeout(releaseTimer);
+      const quiet = quietUntil - performance.now();
+      if (quiet > 0) {
+        releaseTimer = setTimeout(restoreOutput, quiet + 1);
+        return;
+      }
+      if (pending || pauseDone) return; // The newer transition owns the gain.
+      if (nativeBase !== null) restoreNative();
+      if (mixer) {
+        if (context.state === 'running') ramp(1, 35);
+        else resetOnResume = true;
+      }
+    }
     function cancelPending() {
       const finish = pauseDone;
       pauseDone = null;
@@ -168,11 +184,7 @@
       clearTimeout(delay);
       clearInterval(fallbackFade);
       pending = null;
-      if (nativeBase !== null) restoreNative();
-      if (mixer) {
-        if (context.state === 'running') ramp(1, 30);
-        else resetOnResume = true;
-      }
+      restoreOutput();
       // A pause or source replacement must never leave controls showing a
       // requested rate that was not actually applied.
       rate.value = String(audio.playbackRate);
@@ -228,8 +240,18 @@
           // continuous post-change media time rather than that event alone.
           const active = !audio.seeking && audio.readyState >= 3 &&
             audio.currentTime >= baseline + .022;
-          if ((elapsed >= 34 && active) || elapsed >= 8000) complete(true, usedNative);
-          else delay = setTimeout(settle, 12);
+          if (elapsed >= 34 && active) {
+            complete(true, usedNative);
+            return;
+          }
+          // A fixed timeout must not unmute a still-stalled decoder. Keep this
+          // transition interruptible: stop, error, a new seek, or a source
+          // switch cancels it and restores the previous user volume.
+          if (elapsed >= 950 && !next.buffering) {
+            next.buffering = true;
+            update();
+          }
+          delay = setTimeout(settle, next.buffering ? 75 : 12);
         };
         delay = setTimeout(settle, 30);
       };
@@ -261,6 +283,9 @@
       const finish = () => {
         if (current !== serial) return;
         pauseDone = null;
+        // HTML pause state can change one render quantum before the mixer
+        // has drained already queued media; don't unmute that outgoing tail.
+        quietUntil = performance.now() + 72;
         audio.pause();
         cancelPending();
         done();
