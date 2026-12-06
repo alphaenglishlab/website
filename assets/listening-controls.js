@@ -42,7 +42,7 @@
       audio.before(nativePlay);
       nativePlay.addEventListener('click', async () => {
         error.hidden = true;
-        if (!audio.paused) { audio.pause(); return; }
+        if (!audio.paused) { smoothPause(); return; }
         try {
           if (audio.error) audio.load();
           await audio.play();
@@ -70,6 +70,7 @@
     // A single transaction owns both position and speed changes. In particular, a
     // seeked event from an older touch/input must never unmute a newer seek.
     let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade;
+    let pauseDone = null;
     let nativeBase = null, nativeCanFade, resetOnResume = false;
     const running = () => !audio.paused && !audio.ended;
     const sourceKey = () => audio.currentSrc || audio.getAttribute('src') || audio.querySelector('source')?.src;
@@ -161,6 +162,8 @@
       }
     }
     function cancelPending() {
+      const finish = pauseDone;
+      pauseDone = null;
       ++serial;
       clearTimeout(delay);
       clearInterval(fallbackFade);
@@ -174,6 +177,7 @@
       // requested rate that was not actually applied.
       rate.value = String(audio.playbackRate);
       update();
+      finish?.();
     }
     function applyRate(value) {
       if ('preservesPitch' in audio) audio.preservesPitch = true;
@@ -181,6 +185,7 @@
       try { audio.playbackRate = value; } catch {}
     }
     function request(position, speed, debounce = 0) {
+      if (pauseDone) return; // A user stop/pause takes priority over any trailing drag.
       if (position !== null && (!loaded() || !Number.isFinite(position))) return;
       const target = position === null ? null : Math.min(Math.max(0, position), Math.max(0, audio.duration - 0.15));
       if (target !== null && Math.abs(audio.currentTime - target) < 0.03 && !pending && speed === null) return;
@@ -245,6 +250,32 @@
       }
       update();
     }
+    function smoothPause(done = () => {}) {
+      if (pauseDone) return;
+      if (!running()) { audio.pause(); done(); return; }
+      const current = ++serial;
+      clearTimeout(delay);
+      pending = null;
+      pauseDone = done;
+      const prep = prepareMixer();
+      const finish = () => {
+        if (current !== serial) return;
+        pauseDone = null;
+        audio.pause();
+        cancelPending();
+        done();
+      };
+      const start = () => {
+        if (current !== serial) return;
+        const useMixer = mixer && context.state === 'running';
+        if (ramp(0, 28)) delay = setTimeout(finish, useMixer ? 34 : 42);
+        else finish();
+      };
+      if (prep) Promise.race([prep, new Promise(resolve => setTimeout(resolve, 140))]).then(start);
+      else start();
+    }
+    // Pages with their own stop button can clean up only after the quiet pause.
+    audio.alphaPauseSmooth = smoothPause;
     box.querySelector('summary').addEventListener('click', prepareMixer);
     slider.addEventListener('pointerdown', prepareMixer);
     slider.addEventListener('keydown', prepareMixer);
@@ -272,7 +303,7 @@
     replay.addEventListener('click', async () => {
       if (replay.hidden || !loaded()) return;
       error.hidden = true;
-      if (isReviewPlay && !audio.paused) { audio.pause(); return; }
+      if (isReviewPlay && !audio.paused) { smoothPause(); return; }
       if (audio.currentTime >= audio.duration - 0.15) audio.currentTime = 0;
       try { await audio.play(); isReviewPlay = true; update(); }
       catch { error.textContent = '聞き直しを開始できませんでした。もう一度お試しください。';error.hidden=false; }

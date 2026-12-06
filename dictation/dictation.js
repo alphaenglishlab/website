@@ -80,7 +80,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) saved = loaded;
   } catch { storageOk = false; }
   if (!storageOk) document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
-  let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false;
+  let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false;
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const progress = () => {
     const data = saved[attemptKey()];
@@ -106,21 +106,32 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     const canPlay = playbackAllowed();
     $('play').disabled = !canPlay;
     $('repeat').disabled = !canPlay;
-    $('stop').disabled = !active;
+    $('stop').disabled = !active || stopping;
     $('reveal').disabled = !$('result').hidden;
     if (sessionError) $('audio-status').textContent = '音声を再生できませんでした。接続を確認して、再生ボタンを押してください。';
     else if (!ready) $('audio-status').textContent = 'この問題の音声を読み込めませんでした。';
     else if (active) $('audio-status').textContent = '音声を再生しています。';
     else $('audio-status').textContent = '音声を再生できます。';
   }
-  function stop() {
-    ++ticket;
+  function stop(smooth = false) {
+    if (smooth && stopping) return;
+    const sequence = ++ticket;
     clearTimeout(timer);
-    active = false;
     remaining = 0;
-    audio.pause();
-    try { audio.currentTime = 0; } catch {}
-    controls();
+    const finish = () => {
+      if (sequence !== ticket) return;
+      active = stopping = false;
+      try { audio.currentTime = 0; } catch {}
+      controls();
+    };
+    if (smooth && !audio.paused && typeof audio.alphaPauseSmooth === 'function') {
+      stopping = true;
+      controls();
+      audio.alphaPauseSmooth(finish);
+    } else {
+      audio.pause();
+      finish();
+    }
   }
   function audioPath(source) {
     return /^audio\/(?:3-0[1-4]|pre2-01|pre1-p2-01)-levelled\.wav$/.test(source?.path || '') ? source.path : null;
@@ -299,7 +310,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('item').addEventListener('change', selectItem);
   $('play').addEventListener('click', () => begin(1));
   $('repeat').addEventListener('click', () => begin(2));
-  $('stop').addEventListener('click', stop);
+  $('stop').addEventListener('click', () => stop(true));
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
   $('attempt').addEventListener('input', () => { if (current) save({ draft: readAnswers() }); $('notice').textContent = ''; });
