@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://alphaenglishlab.github.io/website/sitemap.xml
