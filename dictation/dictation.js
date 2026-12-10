@@ -188,6 +188,55 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     record();
     controls();
   }
+  const selector = $('item'), picker = $('question-picker'), nextButton = $('next-question');
+  const gradeText = option => option.textContent.replace(/（[^）]*）/g, '');
+  const currentOption = () => selector.options[selector.selectedIndex];
+  function syncPicker() {
+    for (const b of picker.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.value === selector.value));
+    $('current-question').textContent = currentOption()?.textContent || '';
+    nextButton.textContent = selector.selectedIndex + 1 < selector.options.length ? '次の問題へ' : '問題選択へ戻る';
+  }
+  function renderPicker(choices) {
+    picker.replaceChildren();
+    picker.hidden = !choices.length;
+    let row, lastPart;
+    choices.forEach((item, i) => {
+      const part = item.level==='2' ? item.part : null;
+      if (!row || lastPart !== part) {
+        if (part) {
+          const groupTitle = document.createElement('p');
+          groupTitle.className='picker-part';
+          groupTitle.textContent='第'+part+'部';
+          picker.append(groupTitle);
+        }
+        row = document.createElement('div');
+        row.className = 'picker-row';
+        picker.append(row);
+        lastPart=part;
+      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.value = item.id;
+      b.textContent = '第'+(part ? item.partNumber : i+1)+'問';
+      if(part) b.setAttribute('aria-label', '第'+part+'部・'+b.textContent);
+      row.append(b);
+    });
+  }
+  picker.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || button.value === selector.value) return;
+    selector.value = button.value;
+    selectItem();
+  });
+  nextButton.addEventListener('click', () => {
+    if (selector.selectedIndex + 1 < selector.options.length) {
+      selector.selectedIndex++;
+      selectItem();
+      $('play-title').focus();
+    } else {
+      picker.querySelector('[aria-pressed="true"]')?.focus();
+    }
+  });
   function selectItem() {
     stop();
     current = items.find(item => item.id === $('item').value);
@@ -199,6 +248,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     if (source) audio.src = source;
     audio.load();
     resetAttempt(true);
+    syncPicker();
   }
   function populateItems() {
     const level = $('level'), select = $('item');
@@ -206,6 +256,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     select.replaceChildren();
     $('result').hidden = true;
     $('practice-card').hidden = !choices.length;
+    renderPicker(choices);
     if (!choices.length) {
       ready = false;
       stop();
@@ -215,12 +266,15 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       select.add(new Option('問題はまだありません', ''));
       select.disabled = true;
       $('record').textContent = '';
-      $('level-status').textContent = level.selectedOptions[0].textContent.replace('（準備中）', '') + 'の教材は準備中です。今は英検3級・準2級・準1級を試せます。';
+      const available = [...level.options].filter(option => items.some(item => item.level === option.value)).map(gradeText);
+      $('level-status').textContent = items.length
+        ? gradeText(level.selectedOptions[0]) + 'の教材は準備中です。公開中：' + available.join('・') + '。'
+        : '教材を読み込めませんでした。ページを再読み込みしてお試しください。';
       return;
     }
     select.disabled = false;
-    $('level-status').textContent = level.selectedOptions[0].textContent.replace(/（[^）]*）/g, '') + 'の練習問題' + choices.length + '問を使えます。';
-    choices.forEach((item, i) => select.add(new Option(item.level==='2' ? '第'+item.part+'部・第'+item.partNumber+'問' : '第' + String(i+1).padStart(2,'0') + '問', item.id)));
+    $('level-status').textContent = gradeText(level.selectedOptions[0]) + 'の問題が' + choices.length + '問あります。';
+    choices.forEach((item, i) => select.add(new Option(item.level==='2' ? '第'+item.part+'部・第'+item.partNumber+'問' : '第' + (i+1) + '問', item.id)));
     selectItem();
   }
   function playbackFailure() {
@@ -317,7 +371,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     controls();
   }
   const requestedLevel = new URLSearchParams(location.search).get('grade');
-  $('level').value = ['pre2','pre1','2'].includes(requestedLevel) ? requestedLevel : (items[0]?.level || '3');
+  $('level').value = [...$('level').options].some(option => option.value === requestedLevel)
+    ? requestedLevel : (items[0]?.level || '3');
   $('level').addEventListener('change', populateItems);
   $('item').addEventListener('change', selectItem);
   $('play').addEventListener('click', () => begin(1));
@@ -343,7 +398,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     record();
     result(output);
   });
-  if (items.length) populateItems();
+  populateItems();
 })();
 
 

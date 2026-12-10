@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>英検級別ディクテーション練習｜アルファ英語教材</title>
-<meta name="description" content="英検3級・準2級の第3部と準1級の第2部を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
+<meta name="description" content="英検3級・準2級・2級・準1級の過去問を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
 <link rel="canonical" href="https://alphaenglishlab.github.io/website/dictation/practice.html">
 <meta property="og:title" content="英検級別ディクテーション練習｜アルファ英語教材">
-<meta property="og:description" content="英検3級・準2級の第3部と準1級の第2部を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
+<meta property="og:description" content="英検3級・準2級・2級・準1級の過去問を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://alphaenglishlab.github.io/website/dictation/practice.html">
 <meta property="og:image" content="https://alphaenglishlab.github.io/website/og-image.png">
 <meta property="og:site_name" content="アルファ英語教材">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="英検級別ディクテーション練習｜アルファ英語教材">
-<meta name="twitter:description" content="英検3級・準2級の第3部と準1級の第2部を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
+<meta name="twitter:description" content="英検3級・準2級・2級・準1級の過去問を参考にした、音声を聞いて書き取る無料の練習教材。採点・正解表示付き。">
 <meta name="twitter:image" content="https://alphaenglishlab.github.io/website/og-image.png">
 <style>
 :root{color-scheme:light;--ink:#16243a;--muted:#475569;--line:#d8e2ef;--bg:#f6f8fc;--accent:#164597;--surface:#fff;font:100%/1.55 system-ui,sans-serif}
@@ -61,6 +61,15 @@ button:disabled{opacity:.6;cursor:not-allowed}
 
 label[hidden]{display:none}
 #translation{white-space:pre-line;overflow-wrap:anywhere}
+.picker-row{display:flex;gap:.5rem;flex-wrap:wrap}
+.picker-row button{min-width:44px;border-color:#7290aa;background:#fff;color:#173450;padding:.3rem .62rem}
+.picker-row button[aria-pressed="true"]{background:#173450;color:#fff;border-color:#173450}
+.picker-part{font-weight:650;margin:.65rem 0 .25rem}
+#current-question{font-size:.88rem;margin-inline-start:.35rem}
+.result-actions{margin-top:.85rem}
+header h1 span{display:inline-block}
+@media(max-width:26rem){.cloze-passage .blank{display:flex;margin:.32rem 0}.cloze-passage .blank input{flex:1;width:auto;min-height:44px}}
+
 </style>
 <link rel="stylesheet" href="../assets/listening-controls.css?v=20261207a"><script defer src="../assets/listening-controls.js?v=20261207f"></script></head>
 <body>
@@ -68,7 +77,7 @@ label[hidden]{display:none}
 <nav aria-label="現在の位置"><a href="../eiken/">英検</a> / <a href="./">ディクテーションの級を選ぶ</a></nav>
 <header>
   <p class="brand">ALPHA ENGLISH LAB</p>
-  <h1>英検級別ディクテーション</h1>
+  <h1><span>英検級別</span><span>ディクテーション</span></h1>
   <p>英語を聞いて、聞こえた言葉を書き取ります。英検の出題形式そのものではなく、級に合わせたオリジナル教材です。</p>
   <p class="badge">体験版｜英検3級4問・準2級1問・2級3問・準1級1問</p>
 </header>
@@ -82,13 +91,14 @@ label[hidden]{display:none}
 <option value="pre2">準2級（1問）</option><option value="pre2plus">準2級プラス（準備中）</option>
 <option value="2">2級（3問）</option><option value="pre1">準1級（1問）</option><option value="1">1級（準備中）</option>
 </select></label>
-<label for="item">問題<select id="item"><option value="3-01">第01問</option><option value="3-02">第02問</option><option value="3-03">第03問</option><option value="3-04">第04問</option></select></label>
+<label for="item" hidden>問題<select id="item"><option value="3-01">第01問</option><option value="3-02">第02問</option><option value="3-03">第03問</option><option value="3-04">第04問</option></select></label>
 </div>
+<div id="question-picker" role="group" aria-label="問題番号" hidden></div>
 <p id="level-status" role="status">級を選ぶと練習問題が表示されます。</p>
 <p id="record" class="small"></p>
 </section>
 <section class="card" id="practice-card" aria-labelledby="play-title">
-<h2 id="play-title">2. 聞いて書く</h2>
+<h2 id="play-title" tabindex="-1">2. 聞いて書く <span id="current-question"></span></h2>
 <div class="buttons">
 <button type="button" id="play" disabled>音声を再生</button>
 <button type="button" id="repeat" class="muted" disabled>2回つづけて再生</button>
@@ -125,12 +135,13 @@ label[hidden]{display:none}
 <h3 id="translation-title">日本語訳</h3><p id="translation" lang="ja"></p>
 </section>
 </div>
+<div class="result-actions"><button type="button" id="next-question">次の問題へ</button></div>
 </section>
 <footer><p>答案と学習履歴はこのブラウザにのみ保存されます。音声はアメリカ英語の合成音声です。公式問題・公式音声は使用していません。</p><p><a href="credits.html">音声・教材について</a></p></footer>
 <noscript><p class="card">音声再生と採点にはJavaScriptが必要です。このページをChromeなどのブラウザで開いてください。</p></noscript>
 <p><small>2級は<a href="https://www.eiken.or.jp/eiken/exam/grade_2/">日本英語検定協会の公開過去問</a>を参考に制作したオリジナル教材です。読み上げ：<a href="https://huggingface.co/KittenML/kitten-tts-2-mini">Kitten TTS 2 Mini</a>（KittenML、Apache License 2.0）。</small></p></main>
 
-<script defer src="dictation.js?v=35c4b5c2961d"></script>
+<script defer src="dictation.js?v=c37d4d776342"></script>
 </body>
 </html>
 
