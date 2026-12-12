@@ -74,25 +74,44 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   const items = window.AlphaDictation || [];
   const audio = $('audio'), answer = $('answer');
   const storeKey = 'alpha-eiken-dictation-private-p3-preview-v1';
-  let saved = Object.create(null), storageOk = true;
-  try {
-    const loaded = JSON.parse(localStorage.getItem(storeKey) || '{}');
-    if (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) saved = loaded;
-  } catch { storageOk = false; }
-  if (!storageOk) document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
   let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false;
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
+  const itemKey = key => storeKey + ':item:' + key;
+  const saved = Object.create(null);
+  let storageOk = true;
+  function storageUnavailable() {
+    storageOk = false;
+    document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
+  }
+  function storedObject(key) {
+    let raw;
+    try { raw = localStorage.getItem(key); } catch {
+      storageUnavailable();
+      return null;
+    }
+    if (raw === null) return null;
+    try {
+      const value = JSON.parse(raw);
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch { return null; }
+  }
   const progress = () => {
-    const data = saved[attemptKey()];
-    return data && typeof data === 'object' ? data : {};
-  };
-  function save(patch) {
-    saved[attemptKey()] = { ...progress(), ...patch };
+    const key = attemptKey();
     if (storageOk) {
-      try { localStorage.setItem(storeKey, JSON.stringify(saved)); } catch {
-        storageOk = false;
-        document.querySelector('footer p').textContent = 'このブラウザでは学習履歴を保存できません。';
-      }
+      const own = storedObject(itemKey(key));
+      if (own) return own;
+      // Keep the old combined record available to items that have not been saved in this version.
+      const prior = storageOk ? storedObject(storeKey)?.[key] : null;
+      if (prior && typeof prior === 'object' && !Array.isArray(prior)) return prior;
+    }
+    return saved[key] || {};
+  };
+  function save(patch, previous = progress()) {
+    const key = attemptKey();
+    const next = { ...previous, ...patch };
+    saved[key] = next;
+    if (storageOk) {
+      try { localStorage.setItem(itemKey(key), JSON.stringify(next)); } catch { storageUnavailable(); }
     }
   }
   function record() {
@@ -380,6 +399,9 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('stop').addEventListener('click', () => stop(true));
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
+  window.addEventListener('storage', event => {
+    if (storageOk && current && (event.key === itemKey(attemptKey()) || event.key === storeKey)) record();
+  });
   $('attempt').addEventListener('input', () => { if (current) save({ draft: readAnswers() }); $('notice').textContent = ''; });
   $('attempt').addEventListener('submit', event => {
     event.preventDefault();
@@ -394,7 +416,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       ? DictationGrade.gradeBlanks(activeExercise.targets,drafts)
       : DictationGrade.align(current.text,drafts[0]);
     const p = progress();
-    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts });
+    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts }, p);
     record();
     result(output);
   });
