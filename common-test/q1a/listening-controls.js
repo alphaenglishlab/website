@@ -501,6 +501,11 @@
     function clearForDeparture() {
       ++volumeTicket;
       clearTimeout(volumeTimer);
+      if (volumeEnabled) {
+        requestedVolume = selectedVolume;
+        showVolume(selectedVolume);
+        volumeInfo.hidden = activateVolume.hidden = true;
+      }
       cancelTimers();
       clearTimeout(releaseTimer);
       ++lifecycle;
