@@ -44,8 +44,17 @@
       volumeInfo = volumePanel.querySelector('p');
       activateVolume = volumePanel.querySelector('button');
       volume.addEventListener('input', () => {
+        // Even returning to the last applied value supersedes an older,
+        // still-pending boost gesture.
+        ++volumeTicket;
+        clearTimeout(volumeTimer);
         requestedVolume = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
         showVolume(requestedVolume);
+        if (requestedVolume === selectedVolume) {
+          volumeInfo.hidden = true;
+          activateVolume.hidden = true;
+          return;
+        }
         // Mobile range input may fire before touch/pointer release grants
         // activation. If ready use the existing mixer, otherwise wait for a
         // trusted finishing gesture instead of starting an unresumable graph.
@@ -212,7 +221,7 @@
       try {
         context ||= new AudioContextClass();
         if (context.state === 'running') {
-          connectMixer(explicitVolume);
+          if (!explicitVolume) connectMixer();
           return undefined;
         }
         // Retry a suspended resume on a genuine user gesture even if a
@@ -220,7 +229,7 @@
         if (!resumeJob || (explicitVolume && navigator.userActivation?.isActive)) {
           const started = lifecycle;
           const job = Promise.resolve(context.resume()).then(() => {
-            if (started === lifecycle) connectMixer(explicitVolume);
+            if (started === lifecycle && !explicitVolume) connectMixer();
           }, () => {}).finally(() => { if (resumeJob === job) resumeJob = null; });
           resumeJob = job;
         }
