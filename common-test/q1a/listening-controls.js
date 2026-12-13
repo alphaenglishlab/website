@@ -21,6 +21,7 @@
       '<option value="0.75">0.75倍</option><option value="0.85">0.85倍</option><option value="1" selected>1.0倍（標準）</option>' +
       '<option value="1.15">1.15倍</option><option value="1.25">1.25倍</option></select></label></div>' +
       '<button type="button" class="lc-review" hidden>この位置から聞き直す</button>' +
+      '<button type="button" class="lc-loop" aria-pressed="false" hidden>ループ</button>' +
       '<p class="lc-buffer" role="status" hidden>指定した位置から再生できるよう、読み込んでいます。</p>' +
       '<p class="lc-error" role="status" hidden></p></div>';
     audio.after(box);
@@ -45,6 +46,34 @@
       volume.addEventListener('keydown', prepareMixer);
     }
     const review = reviewId ? document.getElementById(reviewId) : null;
+    const main = audio.dataset.listeningPlay ? document.getElementById(audio.dataset.listeningPlay) : null;
+    const timed = audio.dataset.listeningControls === 'exam';
+    const canReview = () => !timed || !!(review && !review.hidden);
+    const loopButton = box.querySelector('.lc-loop');
+    if (main) box.querySelector('.lc-row').append(loopButton);
+    let segments = [];
+    try {
+      if (audio.dataset.listeningSegments) segments = JSON.parse(audio.dataset.listeningSegments);
+    } catch {}
+    if (!Array.isArray(segments)) segments = [];
+    segments = segments.filter(x => Array.isArray(x) && x.length === 2 &&
+      x.every(Number.isFinite) && x[0] >= 0 && x[1] > x[0] + .5);
+    let loopWindow = null, thisTrack;
+    const chosenWindow = () => {
+      const at = pending?.position ?? audio.currentTime;
+      if (!segments.length) return [0, audio.duration];
+      if (audio.ended && !pending) return segments[0];
+      return segments.find(([start, end], i) =>
+        at >= start && at < (segments[i + 1]?.[0] ?? audio.duration + .01)) || segments[0];
+    };
+    function dropLoop() {
+      loopWindow = null;
+      loopButton.setAttribute('aria-pressed', 'false');
+    }
+    function paintLoop() {
+      loopButton.setAttribute('aria-pressed', String(!!loopWindow));
+      loopButton.textContent = loopWindow ? 'ループ：オン' : 'ループ：オフ';
+    }
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
     const hasSource = () => !!(audio.getAttribute('src') || audio.querySelector('source[src]'));
     let isReviewPlay = false;
@@ -83,7 +112,21 @@
       slider.setAttribute('aria-valuetext', format((pending?.position) ?? audio.currentTime));
       clock.value = format((pending?.position) ?? audio.currentTime) + ' / ' + format(audio.duration);
       back.disabled = !seekable || audio.currentTime <= 0;
-      replay.hidden = !(review && !review.hidden);
+      replay.hidden = !!main || !(review && !review.hidden);
+      if (main) {
+        const src = audio.getAttribute('src');
+        if (src !== thisTrack) { thisTrack = src; dropLoop(); }
+        const reviewReady = canReview();
+        if (!reviewReady) dropLoop();
+        loopButton.hidden = !reviewReady;
+        loopButton.disabled = !seekable || !reviewReady;
+        paintLoop();
+        if (reviewReady) {
+          main.hidden = !hasSource();
+          main.disabled = !hasSource();
+          main.textContent = running() ? '一時停止' : '再生';
+        }
+      }
       replay.disabled = !seekable;
       replay.textContent = isReviewPlay && !audio.paused ? '聞き直しを一時停止' : 'この位置から聞き直す';
     }
@@ -481,14 +524,50 @@
       const watch = new MutationObserver(update);
       watch.observe(review,{attributes:true,attributeFilter:['hidden']});
     }
-    replay.addEventListener('click', async () => {
-      if (departure || parked || replay.hidden || !loaded()) return;
+    async function toggleSinglePlay() {
+      if (departure || parked) return;
       error.hidden = true;
-      if (isReviewPlay && !audio.paused) { smoothPause(); return; }
-      if (audio.currentTime >= audio.duration - 0.15) audio.currentTime = 0;
+      if (running()) { smoothPause(); return; }
+      if (audio.ended || (loaded() && audio.currentTime >= audio.duration - .15)) {
+        request(loopWindow?.[0] ?? 0, null);
+      }
       try { await audio.play(); isReviewPlay = true; update(); }
-      catch { error.textContent = '聞き直しを開始できませんでした。もう一度お試しください。';error.hidden=false; }
+      catch { box.open = true; error.textContent = '再生できませんでした。もう一度お試しください。';error.hidden=false; }
+    }
+    replay.addEventListener('click', () => {
+      if (!replay.hidden && loaded()) toggleSinglePlay();
     });
+    if (main) {
+      main.addEventListener('click', event => {
+        if (!canReview()) return; // Original start/assessment path owns timed play.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        toggleSinglePlay();
+      }, true);
+      loopButton.addEventListener('click', () => {
+        if (departure || parked || !canReview() || !loaded()) return;
+        if (loopWindow) dropLoop();
+        else {
+          loopWindow = chosenWindow();
+          if (audio.ended) request(loopWindow[0], null);
+        }
+        paintLoop();
+      });
+      slider.addEventListener('input', () => {
+        if (loopWindow && (Number(slider.value) < loopWindow[0] || Number(slider.value) >= loopWindow[1])) {
+          dropLoop(); paintLoop();
+        }
+      }, true);
+      audio.addEventListener('timeupdate', () => {
+        if (loopWindow && running() && !pending && !pauseDone && !parked && !departure && canReview() &&
+            audio.currentTime >= loopWindow[1] - .045) request(loopWindow[0], null);
+      });
+      audio.addEventListener('ended', () => {
+        if (!loopWindow || !canReview() || parked || departure) return;
+        request(loopWindow[0], null);
+        audio.play().catch(() => { dropLoop(); paintLoop(); });
+      });
+    }
     for (const e of ['loadedmetadata','durationchange','timeupdate','seeked','play','pause','ended','error']) audio.addEventListener(e,update);
     new MutationObserver(update).observe(audio,{attributes:true,attributeFilter:['src']});
     update();
