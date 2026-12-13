@@ -14,3 +14,10 @@
 
 .listening-native-play{font:inherit;min-height:44px;padding:.35rem 1rem;border:1px solid #768eaa;border-radius:.45rem;background:#fff;color:#142941;cursor:pointer}
 .listening-native-play[hidden]{display:none}
+
+/* Keep volume accessible during timed playback without exposing seek/repeat. */
+.listening-volume{display:grid;grid-template-columns:auto minmax(0,1fr) 3.5em;gap:.55rem;align-items:center;margin:.45rem 0 .8rem;font:inherit}
+.listening-volume[hidden],.listening-volume [hidden]{display:none!important}
+.listening-volume input{min-height:44px;min-width:0;width:100%;margin:0;accent-color:#2867a9}
+.listening-volume output{text-align:right;font-variant-numeric:tabular-nums}
+.listening-volume p{grid-column:1/-1;margin:0;font-size:.9em}

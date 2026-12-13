@@ -28,6 +28,22 @@
       rate = box.querySelector('.lc-rate'), clock = box.querySelector('output'), replay = box.querySelector('.lc-review'),
       error = box.querySelector('.lc-error'), buffer = box.querySelector('.lc-buffer');
     const reviewId = audio.dataset.listeningReview;
+    const volumePanel = document.createElement('div');
+    const volumeEnabled = audio.dataset.listeningVolume === 'boost';
+    let volume, volumeReadout, volumeInfo, outputGain, volumeTicket = 0, selectedVolume = 1;
+    if (volumeEnabled) {
+      volumePanel.className = 'listening-volume';
+      volumePanel.innerHTML = '<label for="' + uid + '-volume">音量</label>' +
+        '<input id="' + uid + '-volume" type="range" min="0" max="150" step="5" value="100" aria-valuetext="100%">' +
+        '<output for="' + uid + '-volume">100%</output><p role="status" hidden></p>';
+      box.after(volumePanel);
+      volume = volumePanel.querySelector('input');
+      volumeReadout = volumePanel.querySelector('output');
+      volumeInfo = volumePanel.querySelector('p');
+      volume.addEventListener('input', changeVolume);
+      volume.addEventListener('pointerdown', prepareMixer);
+      volume.addEventListener('keydown', prepareMixer);
+    }
     const review = reviewId ? document.getElementById(reviewId) : null;
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
     const hasSource = () => !!(audio.getAttribute('src') || audio.querySelector('source[src]'));
@@ -54,6 +70,7 @@
     }
     function update() {
       box.hidden = !hasSource();
+      if (volumeEnabled) volumePanel.hidden = !hasSource();
       buffer.hidden = !pending?.buffering;
       if (nativePlay) {
         nativePlay.hidden = !hasSource();
@@ -88,7 +105,24 @@
       if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
       try {
         const gain = context.createGain();
-        gain.connect(context.destination);
+        if (volumeEnabled) {
+          const level = context.createGain();
+          // Allocate headroom before the curve. Its input spans ±2 in signal
+          // units, so the 1.5× user gain never clips at the waveshaper input.
+          const limiter = context.createWaveShaper();
+          const lut = new Float32Array(16385);
+          for (let i = 0; i < lut.length; ++i) {
+            const signal = 4 * i / (lut.length - 1) - 2;
+            const a = Math.abs(signal);
+            lut[i] = Math.sign(signal) * (a <= .82 ? a : .82 + .16 * (1 - Math.exp(-((a - .82) / .16))));
+          }
+          limiter.curve = lut;
+          level.gain.value = selectedVolume / 2;
+          gain.connect(level);
+          level.connect(limiter);
+          limiter.connect(context.destination);
+          outputGain = level.gain;
+        } else gain.connect(context.destination);
         context.createMediaElementSource(audio).connect(gain);
         mixer = gain.gain;
         context.addEventListener('statechange', () => {
@@ -118,6 +152,39 @@
         }
         return resumeJob;
       } catch { return undefined; }
+    }
+    function showVolume(value) {
+      volume.value = String(Math.round(value * 100));
+      volumeReadout.textContent = volume.value + '%';
+      volume.setAttribute('aria-valuetext', volume.value + '%');
+    }
+    function changeVolume() {
+      if (departure || parked) { showVolume(selectedVolume); return; }
+      const requested = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
+      const ticket = ++volumeTicket;
+      const prep = prepareMixer();
+      const apply = () => {
+        if (ticket !== volumeTicket || departure || parked) return;
+        if (!outputGain || !mixer || context.state !== 'running') {
+          showVolume(selectedVolume);
+          volumeInfo.textContent = 'この環境では音量バーを使えません。端末の音量を調整してください。';
+          volumeInfo.hidden = false;
+          return;
+        }
+        const now = context.currentTime;
+        if (outputGain.cancelAndHoldAtTime) outputGain.cancelAndHoldAtTime(now);
+        else {
+          const current = outputGain.value;
+          outputGain.cancelScheduledValues(now);
+          outputGain.setValueAtTime(current, now);
+        }
+        outputGain.linearRampToValueAtTime(requested / 2, now + .06);
+        selectedVolume = requested;
+        showVolume(requested);
+        volumeInfo.hidden = true;
+      };
+      if (prep) prep.then(apply, apply);
+      else apply();
     }
     function ramp(to, ms) {
       if (mixer && context.state === 'running') {
