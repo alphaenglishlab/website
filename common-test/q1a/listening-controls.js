@@ -31,19 +31,45 @@
     const reviewId = audio.dataset.listeningReview;
     const volumePanel = document.createElement('div');
     const volumeEnabled = audio.dataset.listeningVolume === 'boost';
-    let volume, volumeReadout, volumeInfo, outputGain, volumeTicket = 0, selectedVolume = 1;
+    let volume, volumeReadout, volumeInfo, activateVolume, outputGain, volumeTicket = 0, selectedVolume = 1, requestedVolume = 1, volumeTimer;
     if (volumeEnabled) {
       volumePanel.className = 'listening-volume';
       volumePanel.innerHTML = '<label for="' + uid + '-volume">音量</label>' +
         '<input id="' + uid + '-volume" type="range" min="0" max="150" step="5" value="100" aria-valuetext="100%">' +
-        '<output for="' + uid + '-volume">100%</output><p role="status" hidden></p>';
+        '<output for="' + uid + '-volume">100%</output><p role="status" hidden></p>' +
+        '<button type="button" class="lc-volume-enable" hidden>音量調整を有効にする</button>';
       box.after(volumePanel);
       volume = volumePanel.querySelector('input');
       volumeReadout = volumePanel.querySelector('output');
       volumeInfo = volumePanel.querySelector('p');
-      volume.addEventListener('input', changeVolume);
-      // An input event is intentional adjustment. A touch on the slider that
-      // does not change its value must not reconnect audio.
+      activateVolume = volumePanel.querySelector('button');
+      volume.addEventListener('input', () => {
+        requestedVolume = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
+        showVolume(requestedVolume);
+        // Mobile range input may fire before touch/pointer release grants
+        // activation. If ready use the existing mixer, otherwise wait for a
+        // trusted finishing gesture instead of starting an unresumable graph.
+        if (outputGain && context?.state === 'running') changeVolume();
+        else {
+          volumeInfo.textContent = '音量を設定中…';
+          volumeInfo.hidden = false;
+        }
+      });
+      const commitVolume = () => {
+        if (requestedVolume !== selectedVolume) changeVolume();
+      };
+      for (const event of ['change','pointerup','touchend','keyup','click'])
+        volume.addEventListener(event, commitVolume);
+      for (const event of ['pointercancel','touchcancel']) volume.addEventListener(event, () => {
+        if (outputGain && context?.state === 'running') return;
+        ++volumeTicket;
+        clearTimeout(volumeTimer);
+        requestedVolume = selectedVolume;
+        showVolume(selectedVolume);
+        volumeInfo.hidden = true;
+        activateVolume.hidden = true;
+      });
+      activateVolume.addEventListener('click', changeVolume);
     }
     const review = reviewId ? document.getElementById(reviewId) : null;
     const main = audio.dataset.listeningPlay ? document.getElementById(audio.dataset.listeningPlay) : null;
@@ -189,7 +215,9 @@
           connectMixer(explicitVolume);
           return undefined;
         }
-        if (!resumeJob) {
+        // Retry a suspended resume on a genuine user gesture even if a
+        // previous range input left an older resume promise pending.
+        if (!resumeJob || (explicitVolume && navigator.userActivation?.isActive)) {
           const started = lifecycle;
           const job = Promise.resolve(context.resume()).then(() => {
             if (started === lifecycle) connectMixer(explicitVolume);
@@ -206,18 +234,25 @@
     }
     function changeVolume() {
       if (departure || parked) { showVolume(selectedVolume); return; }
-      const requested = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
+      const requested = requestedVolume;
       const ticket = ++volumeTicket;
+      clearTimeout(volumeTimer);
       const prep = prepareMixer(true);
+      function active() { return ticket === volumeTicket && !departure && !parked; }
+      function unavailable() {
+        if (!active()) return;
+        volumeInfo.textContent = '音量はまだ変わっていません。下のボタンを押して音量調整を有効にしてください。';
+        volumeInfo.hidden = false;
+        activateVolume.hidden = false;
+      }
       const apply = () => {
-        if (ticket !== volumeTicket || departure || parked) return;
+        if (!active()) return;
         if (context?.state === 'running' && !mixer) connectMixer(true);
         if (!outputGain || !mixer || context.state !== 'running') {
-          showVolume(selectedVolume);
-          volumeInfo.textContent = 'この環境では音量バーを使えません。端末の音量を調整してください。';
-          volumeInfo.hidden = false;
+          unavailable();
           return;
         }
+        clearTimeout(volumeTimer);
         const now = context.currentTime;
         if (outputGain.cancelAndHoldAtTime) outputGain.cancelAndHoldAtTime(now);
         else {
@@ -229,9 +264,12 @@
         selectedVolume = requested;
         showVolume(requested);
         volumeInfo.hidden = true;
+        activateVolume.hidden = true;
       };
-      if (prep) prep.then(apply, apply);
-      else apply();
+      if (prep) {
+        volumeTimer = setTimeout(unavailable, 850);
+        prep.then(apply, unavailable);
+      } else apply();
     }
     function ramp(to, ms) {
       if (mixer && context.state === 'running') {
@@ -452,6 +490,8 @@
     // Observe native history traversal only; do not intercept navigation,
     // manipulate history, block unloading, or respond just to tab visibility.
     function clearForDeparture() {
+      ++volumeTicket;
+      clearTimeout(volumeTimer);
       cancelTimers();
       clearTimeout(releaseTimer);
       ++lifecycle;

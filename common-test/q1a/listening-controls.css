@@ -21,3 +21,5 @@
 .listening-volume input{min-height:44px;min-width:0;width:100%;margin:0;accent-color:#2867a9}
 .listening-volume output{text-align:right;font-variant-numeric:tabular-nums}
 .listening-volume p{grid-column:1/-1;margin:0;font-size:.9em}
+
+.listening-volume .lc-volume-enable{grid-column:1/-1;min-height:44px;justify-self:start;font:inherit}
