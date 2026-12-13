@@ -81,6 +81,26 @@
       activateVolume.addEventListener('click', changeVolume);
     }
     const review = reviewId ? document.getElementById(reviewId) : null;
+    // Opt-in timed practice keeps its existing start/answer phase. Only the
+    // post-grade review reuses the start button and can loop the full audio.
+    const mainId = audio.dataset.listeningUnifiedReview;
+    const main = stableRouting && review && mainId ? document.getElementById(mainId) : null;
+    const reviewAvailable = () => Boolean(main && review && !review.hidden);
+    let loopButton;
+    if (main) {
+      box.querySelector('summary').textContent = '再生位置・速度・ループ';
+      loopButton = document.createElement('button');
+      loopButton.type = 'button';
+      loopButton.className = 'lc-loop';
+      loopButton.hidden = true;
+      loopButton.setAttribute('aria-pressed', 'false');
+      back.parentElement.append(loopButton);
+      loopButton.addEventListener('click', () => {
+        if (!reviewAvailable() || departure || parked || !loaded() || audio.error) return;
+        audio.loop = !audio.loop;
+        update();
+      });
+    }
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
     const hasSource = () => !!(audio.getAttribute('src') || audio.querySelector('source[src]'));
     let isReviewPlay = false;
@@ -119,9 +139,21 @@
       slider.setAttribute('aria-valuetext', format((pending?.position) ?? audio.currentTime));
       clock.value = format((pending?.position) ?? audio.currentTime) + ' / ' + format(audio.duration);
       back.disabled = !seekable || audio.currentTime <= 0;
-      replay.hidden = !(review && !review.hidden);
+      replay.hidden = !!main || !(review && !review.hidden);
       replay.disabled = !seekable;
       replay.textContent = isReviewPlay && !audio.paused ? '聞き直しを一時停止' : 'この位置から聞き直す';
+      if (main) {
+        const available = reviewAvailable();
+        if (!available && audio.loop) audio.loop = false;
+        loopButton.hidden = !available;
+        loopButton.disabled = !seekable;
+        loopButton.textContent = 'ループ再生：' + (audio.loop ? 'オン' : 'オフ');
+        loopButton.setAttribute('aria-pressed', String(audio.loop));
+        if (available) {
+          main.disabled = !hasSource();
+          main.textContent = running() ? '一時停止' : '聞き直す';
+        }
+      }
     }
     // A single transaction owns both position and speed changes. In particular, a
     // seeked event from an older touch/input must never unmute a newer seek.
@@ -479,6 +511,7 @@
     }
     function clearForDeparture() {
       discardPendingVolume();
+      if (main) audio.loop = false;
       cancelTimers();
       clearTimeout(releaseTimer);
       ++lifecycle;
@@ -567,7 +600,29 @@
       const watch = new MutationObserver(update);
       watch.observe(review,{attributes:true,attributeFilter:['hidden']});
     }
-    replay.addEventListener('click', async () => {
+    async function toggleReviewPlay() {
+      if (departure || parked || !hasSource()) return;
+      error.hidden = true;
+      if (running()) { smoothPause(); return; }
+      try {
+        if (audio.error) audio.load();
+        if (audio.ended || (loaded() && audio.currentTime >= audio.duration - .15)) audio.currentTime = 0;
+        await audio.play();
+        isReviewPlay = true;
+        update();
+      } catch {
+        box.open = true;
+        error.textContent = '聞き直しを開始できませんでした。もう一度お試しください。';
+        error.hidden = false;
+      }
+    }
+    if (main) main.addEventListener('click', event => {
+      if (!reviewAvailable()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      toggleReviewPlay();
+    }, true);
+    else replay.addEventListener('click', async () => {
       if (departure || parked || replay.hidden || !loaded()) return;
       error.hidden = true;
       if (isReviewPlay && !audio.paused) { smoothPause(); return; }
