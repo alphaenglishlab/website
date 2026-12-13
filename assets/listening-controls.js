@@ -29,6 +29,57 @@
       error = box.querySelector('.lc-error'), buffer = box.querySelector('.lc-buffer');
     const stableRouting = audio.hasAttribute('data-listening-start');
     const reviewId = audio.dataset.listeningReview;
+    const volumeEnabled = stableRouting && audio.dataset.listeningVolume === 'boost';
+    const volumePanel = volumeEnabled ? document.createElement('div') : null;
+    let volume, volumeReadout, volumeInfo, activateVolume, outputGain, volumeTicket = 0, selectedVolume = 1, requestedVolume = 1, volumeTimer, boostBlocked = false;
+    if (volumeEnabled) {
+      volumePanel.className = 'listening-volume';
+      volumePanel.innerHTML = '<label for="' + uid + '-volume">音量</label>' +
+        '<input id="' + uid + '-volume" type="range" min="0" max="150" step="5" value="100" aria-valuetext="100%">' +
+        '<output for="' + uid + '-volume">100%</output><p role="status" hidden></p>' +
+        '<button type="button" class="lc-volume-enable" hidden>音量調整を有効にする</button>';
+      box.after(volumePanel);
+      volume = volumePanel.querySelector('input');
+      volumeReadout = volumePanel.querySelector('output');
+      volumeInfo = volumePanel.querySelector('p');
+      activateVolume = volumePanel.querySelector('button');
+      volume.addEventListener('input', () => {
+        // Even returning to the last applied value supersedes an older,
+        // still-pending boost gesture.
+        ++volumeTicket;
+        clearTimeout(volumeTimer);
+        requestedVolume = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
+        showVolume(requestedVolume);
+        if (requestedVolume === selectedVolume) {
+          volumeInfo.hidden = true;
+          activateVolume.hidden = true;
+          return;
+        }
+        // Mobile range input may fire before touch/pointer release grants
+        // activation. If ready use the existing mixer, otherwise wait for a
+        // trusted finishing gesture instead of starting an unresumable graph.
+        if (outputGain && context?.state === 'running') changeVolume();
+        else {
+          volumeInfo.textContent = '音量を設定中…';
+          volumeInfo.hidden = false;
+        }
+      });
+      const commitVolume = () => {
+        if (requestedVolume !== selectedVolume) changeVolume();
+      };
+      for (const event of ['change','pointerup','touchend','keyup','click'])
+        volume.addEventListener(event, commitVolume);
+      for (const event of ['pointercancel','touchcancel']) volume.addEventListener(event, () => {
+        if (outputGain && context?.state === 'running') return;
+        ++volumeTicket;
+        clearTimeout(volumeTimer);
+        requestedVolume = selectedVolume;
+        showVolume(selectedVolume);
+        volumeInfo.hidden = true;
+        activateVolume.hidden = true;
+      });
+      activateVolume.addEventListener('click', changeVolume);
+    }
     const review = reviewId ? document.getElementById(reviewId) : null;
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
     const hasSource = () => !!(audio.getAttribute('src') || audio.querySelector('source[src]'));
@@ -55,6 +106,7 @@
     }
     function update() {
       box.hidden = !hasSource();
+      if (volumeEnabled) volumePanel.hidden = !hasSource();
       buffer.hidden = !pending?.buffering;
       if (nativePlay) {
         nativePlay.hidden = !hasSource();
@@ -85,42 +137,119 @@
           new URL(sourceKey(), location.href).origin === location.origin;
       } catch { return false; }
     }
-    function connectMixer() {
-      if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
-      if (stableRouting && !audio.paused) return;
+    function connectMixer(explicitVolume = false) {
+      // Never switch the active output path for a disclosure, seek or speed
+      // change. A mobile browser can use different gain on the two paths.
+      if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' ||
+          !fromSameOrigin() || (stableRouting && !explicitVolume && !audio.paused)) return;
       try {
         const gain = context.createGain();
-        gain.connect(context.destination);
+        let newOutputGain;
+        if (volumeEnabled) {
+          const level = context.createGain();
+          // Allocate headroom before the curve. Its input spans ±2 in signal
+          // units, so the 1.5× user gain never clips at the waveshaper input.
+          const limiter = context.createWaveShaper();
+          const lut = new Float32Array(16385);
+          for (let i = 0; i < lut.length; ++i) {
+            const signal = 4 * i / (lut.length - 1) - 2;
+            const a = Math.abs(signal);
+            lut[i] = Math.sign(signal) * (a <= .82 ? a : .82 + .16 * (1 - Math.exp(-((a - .82) / .16))));
+          }
+          limiter.curve = lut;
+          level.gain.value = selectedVolume / 2;
+          gain.connect(level);
+          level.connect(limiter);
+          limiter.connect(context.destination);
+          newOutputGain = level.gain;
+        } else gain.connect(context.destination);
         context.createMediaElementSource(audio).connect(gain);
         mixer = gain.gain;
+        outputGain = newOutputGain;
         context.addEventListener('statechange', () => {
           if (!departure && !parked && resetOnResume && context.state === 'running' && !pending && !pauseDone) {
             resetOnResume = false;
             restoreOutput();
           }
         });
-      } catch { /* Use the native player if routing isn't available. */ }
+      } catch {
+        // Media cannot connect to this graph; keep native playback usable.
+        if (volumeEnabled) boostBlocked = true;
+      }
     }
-    function prepareMixer() {
-      if (departure || parked) return undefined;
+    function prepareMixer(explicitVolume = false) {
+      if (departure || parked || (stableRouting && !explicitVolume && !audio.paused && !mixer)) return undefined;
       if (mixer && context.state === 'running') return undefined;
-      if (stableRouting && !mixer && !audio.paused) return undefined;
       if (!AudioContextClass || !fromSameOrigin()) return undefined;
       try {
         context ||= new AudioContextClass();
         if (context.state === 'running') {
-          connectMixer();
+          if (!explicitVolume) connectMixer();
           return undefined;
         }
-        if (!resumeJob) {
+        // Retry a suspended resume on a genuine user gesture even if a
+        // previous range input left an older resume promise pending.
+        if (!resumeJob || (explicitVolume && navigator.userActivation?.isActive)) {
           const started = lifecycle;
           const job = Promise.resolve(context.resume()).then(() => {
-            if (started === lifecycle) connectMixer();
+            if (started === lifecycle && !explicitVolume) connectMixer();
           }, () => {}).finally(() => { if (resumeJob === job) resumeJob = null; });
           resumeJob = job;
         }
         return resumeJob;
       } catch { return undefined; }
+    }
+    function showVolume(value) {
+      volume.value = String(Math.round(value * 100));
+      volumeReadout.textContent = volume.value + '%';
+      volume.setAttribute('aria-valuetext', volume.value + '%');
+    }
+    function changeVolume() {
+      if (departure || parked) { showVolume(selectedVolume); return; }
+      const requested = requestedVolume;
+      const ticket = ++volumeTicket;
+      clearTimeout(volumeTimer);
+      const prep = prepareMixer(true);
+      function active() { return ticket === volumeTicket && !departure && !parked; }
+      function unavailable() {
+        if (!active()) return;
+        if (!AudioContextClass || !fromSameOrigin() || boostBlocked) {
+          requestedVolume = selectedVolume;
+          showVolume(selectedVolume);
+          volumeInfo.textContent = '教材内の音量調整はこの環境では使えません。端末の音量を調整してください。';
+          volumeInfo.hidden = false;
+          activateVolume.hidden = true;
+          return;
+        }
+        volumeInfo.textContent = '音量はまだ変わっていません。下のボタンを押して音量調整を有効にしてください。';
+        volumeInfo.hidden = false;
+        activateVolume.hidden = false;
+      }
+      const apply = () => {
+        if (!active()) return;
+        if (context?.state === 'running' && !mixer) connectMixer(true);
+        if (!outputGain || !mixer || context.state !== 'running') {
+          unavailable();
+          return;
+        }
+        clearTimeout(volumeTimer);
+        const now = context.currentTime;
+        if (outputGain.cancelAndHoldAtTime) outputGain.cancelAndHoldAtTime(now);
+        else {
+          const current = outputGain.value;
+          outputGain.cancelScheduledValues(now);
+          outputGain.setValueAtTime(current, now);
+        }
+        outputGain.linearRampToValueAtTime(requested / 2, now + .06);
+        selectedVolume = requested;
+        showVolume(requested);
+        volumeInfo.hidden = true;
+        activateVolume.hidden = true;
+      };
+      if (prep) {
+        volumeTimer = setTimeout(unavailable, 850);
+        prep.then(apply, unavailable);
+      } else apply();
     }
     function ramp(to, ms) {
       if (mixer && context.state === 'running') {
@@ -340,7 +469,16 @@
     }
     // Observe native history traversal only; do not intercept navigation,
     // manipulate history, block unloading, or respond just to tab visibility.
+    function discardPendingVolume() {
+      if (!volumeEnabled) return;
+      ++volumeTicket;
+      clearTimeout(volumeTimer);
+      requestedVolume = selectedVolume;
+      showVolume(selectedVolume);
+      volumeInfo.hidden = activateVolume.hidden = true;
+    }
     function clearForDeparture() {
+      discardPendingVolume();
       cancelTimers();
       clearTimeout(releaseTimer);
       ++lifecycle;
@@ -404,9 +542,9 @@
       }, true);
     } else {
       // Keep the separate reading companion's existing behavior unchanged.
-      box.querySelector('summary').addEventListener('click', prepareMixer);
-      slider.addEventListener('pointerdown', prepareMixer);
-      slider.addEventListener('keydown', prepareMixer);
+      box.querySelector('summary').addEventListener('click', () => prepareMixer());
+      slider.addEventListener('pointerdown', () => prepareMixer());
+      slider.addEventListener('keydown', () => prepareMixer());
     }
     slider.addEventListener('input', () => request(Number(slider.value), null, 55));
     slider.addEventListener('change', () => request(Number(slider.value), null));
@@ -438,7 +576,10 @@
       catch { error.textContent = '聞き直しを開始できませんでした。もう一度お試しください。';error.hidden=false; }
     });
     for (const e of ['loadedmetadata','durationchange','timeupdate','seeked','play','pause','ended','error']) audio.addEventListener(e,update);
-    new MutationObserver(update).observe(audio,{attributes:true,attributeFilter:['src']});
+    new MutationObserver(() => {
+      discardPendingVolume();
+      update();
+    }).observe(audio,{attributes:true,attributeFilter:['src']});
     update();
   }
   document.querySelectorAll('audio[data-listening-controls]').forEach(add);

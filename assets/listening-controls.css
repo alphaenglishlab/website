@@ -14,3 +14,11 @@
 
 .listening-native-play{font:inherit;min-height:44px;padding:.35rem 1rem;border:1px solid #768eaa;border-radius:.45rem;background:#fff;color:#142941;cursor:pointer}
 .listening-native-play[hidden]{display:none}
+
+/* Volume is an opt-in for audio lessons, not a change to source normalization. */
+.listening-volume{display:grid;grid-template-columns:max-content minmax(48px,1fr) 4rem;align-items:center;gap:.35rem .65rem;margin:.45rem 0 .8rem;padding:.35rem .65rem;border:1px solid #b7c9df;border-radius:.55rem;background:#f5f8fd;color:#243b53}
+.listening-volume[hidden],.listening-volume [hidden]{display:none!important}
+.listening-volume input[type=range]{width:100%;min-width:0;min-height:44px;margin:0}
+.listening-volume output{font-variant-numeric:tabular-nums;text-align:right}
+.listening-volume [role=status],.listening-volume button{grid-column:1/-1;margin:0;font-size:.9rem}
+.listening-volume button{justify-self:start;min-height:44px;padding:.35rem .6rem}
