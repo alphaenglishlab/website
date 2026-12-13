@@ -42,8 +42,8 @@
       volumeReadout = volumePanel.querySelector('output');
       volumeInfo = volumePanel.querySelector('p');
       volume.addEventListener('input', changeVolume);
-      volume.addEventListener('pointerdown', prepareMixer);
-      volume.addEventListener('keydown', prepareMixer);
+      // An input event is intentional adjustment. A touch on the slider that
+      // does not change its value must not reconnect audio.
     }
     const review = reviewId ? document.getElementById(reviewId) : null;
     const main = audio.dataset.listeningPlay ? document.getElementById(audio.dataset.listeningPlay) : null;
@@ -144,8 +144,11 @@
           new URL(sourceKey(), location.href).origin === location.origin;
       } catch { return false; }
     }
-    function connectMixer() {
-      if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
+    function connectMixer(explicitVolume = false) {
+      // Never switch the active output path for a disclosure, seek or speed
+      // change. A mobile browser can use different gain on the two paths.
+      if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' ||
+          !fromSameOrigin() || (!explicitVolume && !audio.paused)) return;
       try {
         const gain = context.createGain();
         if (volumeEnabled) {
@@ -176,20 +179,20 @@
         });
       } catch { /* Use the native player if routing isn't available. */ }
     }
-    function prepareMixer() {
-      if (departure || parked) return undefined;
+    function prepareMixer(explicitVolume = false) {
+      if (departure || parked || (!explicitVolume && !audio.paused && !mixer)) return undefined;
       if (mixer && context.state === 'running') return undefined;
       if (!AudioContextClass || !fromSameOrigin()) return undefined;
       try {
         context ||= new AudioContextClass();
         if (context.state === 'running') {
-          connectMixer();
+          connectMixer(explicitVolume);
           return undefined;
         }
         if (!resumeJob) {
           const started = lifecycle;
           const job = Promise.resolve(context.resume()).then(() => {
-            if (started === lifecycle) connectMixer();
+            if (started === lifecycle) connectMixer(explicitVolume);
           }, () => {}).finally(() => { if (resumeJob === job) resumeJob = null; });
           resumeJob = job;
         }
@@ -205,9 +208,10 @@
       if (departure || parked) { showVolume(selectedVolume); return; }
       const requested = Math.min(1.5, Math.max(0, Number(volume.value) / 100));
       const ticket = ++volumeTicket;
-      const prep = prepareMixer();
+      const prep = prepareMixer(true);
       const apply = () => {
         if (ticket !== volumeTicket || departure || parked) return;
+        if (context?.state === 'running' && !mixer) connectMixer(true);
         if (!outputGain || !mixer || context.state !== 'running') {
           showVolume(selectedVolume);
           volumeInfo.textContent = 'この環境では音量バーを使えません。端末の音量を調整してください。';
@@ -500,9 +504,9 @@
     audio.addEventListener('play', () => { if (parked) audio.pause(); });
     // Pages with their own stop button can clean up only after the quiet pause.
     audio.alphaPauseSmooth = smoothPause;
-    box.querySelector('summary').addEventListener('click', prepareMixer);
-    slider.addEventListener('pointerdown', prepareMixer);
-    slider.addEventListener('keydown', prepareMixer);
+    // Only arm Web Audio at a deliberate start, while media is still paused.
+    // Opening controls does not need an audio context.
+    (main || nativePlay)?.addEventListener('click', () => prepareMixer(), true);
     slider.addEventListener('input', () => request(Number(slider.value), null, 55));
     slider.addEventListener('change', () => request(Number(slider.value), null));
     back.addEventListener('click', () => request((pending?.position ?? audio.currentTime) - 5, null));
