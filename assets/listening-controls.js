@@ -85,7 +85,13 @@
     // post-grade review reuses the start button and can loop the full audio.
     const mainId = audio.dataset.listeningUnifiedReview;
     const main = stableRouting && review && mainId ? document.getElementById(mainId) : null;
-    const reviewAvailable = () => Boolean(main && review && !review.hidden);
+    // Once the learner has graded, editing answers may hide the script but
+    // must not hide or disable the only way to pause an active replay.
+    let reviewUnlocked = false;
+    function reviewAvailable() {
+      if (main && !review.hidden) reviewUnlocked = true;
+      return reviewUnlocked;
+    }
     let loopButton;
     if (main) {
       box.querySelector('summary').textContent = '再生位置・速度・ループ';
