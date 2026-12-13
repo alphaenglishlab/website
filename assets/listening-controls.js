@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // Open the audio mixer only on an intentional seek-control interaction.
+  // Connect opt-in players before an intentional start, never on passive controls.
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   let context;
   const format = s => {
@@ -27,6 +27,7 @@
     const slider = box.querySelector('input'), back = box.querySelector('.lc-back'),
       rate = box.querySelector('.lc-rate'), clock = box.querySelector('output'), replay = box.querySelector('.lc-review'),
       error = box.querySelector('.lc-error'), buffer = box.querySelector('.lc-buffer');
+    const stableRouting = audio.hasAttribute('data-listening-start');
     const reviewId = audio.dataset.listeningReview;
     const review = reviewId ? document.getElementById(reviewId) : null;
     const loaded = () => Number.isFinite(audio.duration) && audio.duration > 0;
@@ -86,6 +87,7 @@
     }
     function connectMixer() {
       if (departure || parked || mixer || nativeBase !== null || !context || context.state !== 'running' || !fromSameOrigin()) return;
+      if (stableRouting && !audio.paused) return;
       try {
         const gain = context.createGain();
         gain.connect(context.destination);
@@ -102,6 +104,7 @@
     function prepareMixer() {
       if (departure || parked) return undefined;
       if (mixer && context.state === 'running') return undefined;
+      if (stableRouting && !mixer && !audio.paused) return undefined;
       if (!AudioContextClass || !fromSameOrigin()) return undefined;
       try {
         context ||= new AudioContextClass();
@@ -390,9 +393,21 @@
     audio.addEventListener('play', () => { if (parked) audio.pause(); });
     // Pages with their own stop button can clean up only after the quiet pause.
     audio.alphaPauseSmooth = smoothPause;
-    box.querySelector('summary').addEventListener('click', prepareMixer);
-    slider.addEventListener('pointerdown', prepareMixer);
-    slider.addEventListener('keydown', prepareMixer);
+    if (stableRouting) {
+      for (const id of audio.dataset.listeningStart.trim().split(/\s+/)) {
+        document.getElementById(id)?.addEventListener('click', () => {
+          if (audio.paused) prepareMixer();
+        }, true);
+      }
+      replay.addEventListener('click', () => {
+        if (!replay.hidden && loaded() && audio.paused) prepareMixer();
+      }, true);
+    } else {
+      // Keep the separate reading companion's existing behavior unchanged.
+      box.querySelector('summary').addEventListener('click', prepareMixer);
+      slider.addEventListener('pointerdown', prepareMixer);
+      slider.addEventListener('keydown', prepareMixer);
+    }
     slider.addEventListener('input', () => request(Number(slider.value), null, 55));
     slider.addEventListener('change', () => request(Number(slider.value), null));
     back.addEventListener('click', () => request((pending?.position ?? audio.currentTime) - 5, null));
