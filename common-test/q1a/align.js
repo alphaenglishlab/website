@@ -7,22 +7,25 @@
   }
   function align(reference, input) {
     const gold = tokens(reference), answer = tokens(input);
-    // Treat the unambiguous missing apostrophe in wasn't as typography, not lost negation.
-    const scoreKey = x => x.toLowerCase() === 'wasnt' ? "wasn't" : x.toLowerCase();
-    const a = gold.map(scoreKey), b = answer.map(scoreKey);
+    const a = gold.map(x => x.toLowerCase()), b = answer.map(x => x.toLowerCase());
+    // Allow only a missing apostrophe in these contractions, and only when
+    // the prompt expects that contraction. Do not equate well with we'll.
+    const same = (expected, actual) => expected === actual ||
+      (expected === "wasn't" && actual === 'wasnt') ||
+      (expected === "there's" && actual === 'theres');
     const rows = a.length + 1, cols = b.length + 1;
     const cost = Array.from({ length: rows }, () => new Uint16Array(cols));
     for (let i = 1; i < rows; ++i) cost[i][0] = i;
     for (let j = 1; j < cols; ++j) cost[0][j] = j;
     for (let i = 1; i < rows; ++i) for (let j = 1; j < cols; ++j) {
       cost[i][j] = Math.min(cost[i-1][j] + 1, cost[i][j-1] + 1,
-        cost[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+        cost[i-1][j-1] + (same(a[i-1], b[j-1]) ? 0 : 1));
     }
     const ops = [];
     let i = a.length, j = b.length;
     const errors = cost[i][j];
     while (i || j) {
-      if (i && j && a[i-1] === b[j-1] && cost[i][j] === cost[i-1][j-1]) {
+      if (i && j && same(a[i-1], b[j-1]) && cost[i][j] === cost[i-1][j-1]) {
         ops.push({ type: 'match', expected: gold[--i], actual: answer[--j] });
       } else if (i && j && cost[i][j] === cost[i-1][j-1] + 1) {
         ops.push({ type: 'replace', expected: gold[--i], actual: answer[--j] });
