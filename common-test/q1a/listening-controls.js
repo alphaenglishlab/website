@@ -384,10 +384,13 @@
       if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
       try { audio.playbackRate = value; } catch {}
     }
-    function request(position, speed, debounce = 0) {
+    function request(position, speed, debounce = 0, manualSeek = false) {
       if (departure || parked || pauseDone) return; // A user stop/pause takes priority over any trailing drag.
       if (position !== null && (!loaded() || !Number.isFinite(position))) return;
       const target = position === null ? null : Math.min(Math.max(0, position), Math.max(0, audio.duration - 0.15));
+      if (manualSeek && target !== null && loopWindow && (target < loopWindow[0] || target >= loopWindow[1])) {
+        dropLoop(); paintLoop();
+      }
       if (target !== null && Math.abs(audio.currentTime - target) < 0.03 && !pending && speed === null) return;
       // Carry over the latest position/speed if the other control is changed
       // while a fade or drag is already in flight.
@@ -561,9 +564,9 @@
     // Only arm Web Audio at a deliberate start, while media is still paused.
     // Opening controls does not need an audio context.
     (main || nativePlay)?.addEventListener('click', () => prepareMixer(), true);
-    slider.addEventListener('input', () => request(Number(slider.value), null, 55));
-    slider.addEventListener('change', () => request(Number(slider.value), null));
-    back.addEventListener('click', () => request((pending?.position ?? audio.currentTime) - 5, null));
+    slider.addEventListener('input', () => request(Number(slider.value), null, 55, true));
+    slider.addEventListener('change', () => request(Number(slider.value), null, 0, true));
+    back.addEventListener('click', () => request((pending?.position ?? audio.currentTime) - 5, null, 0, true));
     audio.addEventListener('pause', cancelPending);
     audio.addEventListener('emptied', cancelPending);
     audio.addEventListener('error', cancelPending);
@@ -611,11 +614,6 @@
         }
         paintLoop();
       });
-      slider.addEventListener('input', () => {
-        if (loopWindow && (Number(slider.value) < loopWindow[0] || Number(slider.value) >= loopWindow[1])) {
-          dropLoop(); paintLoop();
-        }
-      }, true);
       audio.addEventListener('timeupdate', () => {
         if (loopWindow && running() && !pending && !pauseDone && !parked && !departure && canReview() &&
             audio.currentTime >= loopWindow[1] - .045) request(loopWindow[0], null);
