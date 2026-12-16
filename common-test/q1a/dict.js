@@ -39,7 +39,12 @@ function onInput(){
 function activate(item){
  if(active===item)return;
  if(active)save();clearDiagnosis();audio.pause();audio.src='dict-'+item.n+'.wav';
- active=item;draftKey='private-dnc-q1a-draft-'+item.n;
+ active=item;const originalKey='private-dnc-q1a-draft-'+item.n;
+ draftKey=originalKey+(item.draftVersion?':'+item.draftVersion:'');
+ const previous=item.draftVersion?raw(originalKey)[0]:null;
+ $('previous-draft').hidden=typeof previous!=='string'||!previous.trim();
+ $('previous-draft').open=false;
+ $('previous-draft-text').textContent=typeof previous==='string'?previous:'';
  const holder=$('inputs');holder.replaceChildren();fields=[];let start=0;
  const add=(kind,i)=>{
   const f=document.createElement(kind);f.setAttribute('aria-label',kind==='textarea'?'英文全体':'空欄'+(i+1));
