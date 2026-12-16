@@ -6,7 +6,11 @@ let last;
 try{last=JSON.parse(localStorage.getItem(key)||'null');}catch{}
 if(Array.isArray(last)&&last.length===keys.length)x.forEach((input,i)=>{input.value=String(last[i]);});
 const status=(i,text)=>{document.querySelector('#f'+(i+1)).textContent=text;};
-x.forEach((input,i)=>input.addEventListener('input',()=>{input.removeAttribute('aria-invalid');status(i,'');review.hidden=true;review.open=false;result.textContent='';try{localStorage.setItem(key,JSON.stringify(x.map(j=>j.value)));}catch{}}));
+x.forEach(input=>input.addEventListener('input',()=>{
+ x.forEach((field,i)=>{field.removeAttribute('aria-invalid');status(i,'');});
+ result.textContent=review.hidden?'':'解答を変更しました。もう一度採点できます。';
+ try{localStorage.setItem(key,JSON.stringify(x.map(j=>j.value)));}catch{}
+}));
 document.querySelector('form').addEventListener('submit',e=>{
  e.preventDefault();
  if(x.every(input=>!norm(input.value))){result.textContent='聞き取った語を入力してください。';return;}
