@@ -2,6 +2,7 @@
 (()=>{
 const $=x=>document.getElementById(x), audio=$('audio');
 let active=null,fields=[],draftKey='',hasCurrentGrade=false;
+let nextQuestion=null,waitingToSwitch=false;
 const raw=(key)=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}};
 function save(){try{localStorage.setItem(draftKey,JSON.stringify(fields.map(x=>x.value)))}catch{}}
 function clearDiagnosis(){
@@ -46,7 +47,27 @@ function activate(item){
  document.querySelectorAll('#choices button').forEach(b=>b.removeAttribute('aria-current'));
  $('choice-'+item.n).setAttribute('aria-current','true');
 }
-ITEMS.forEach(q=>{const b=document.createElement('button');b.type='button';b.id='choice-'+q.n;b.textContent='問'+q.n;b.onclick=()=>activate(q);$('choices').append(b)});
+// Keep the outgoing source until the player's existing quiet pause completes.
+function chooseQuestion(item){
+ nextQuestion=item;
+ if(waitingToSwitch)return;
+ const apply=()=>{
+  if(!nextQuestion||!audio.paused)return;
+  audio.removeEventListener('pause',apply);
+  const target=nextQuestion;
+  nextQuestion=null;waitingToSwitch=false;
+  activate(target);
+ };
+ if(audio.paused||typeof audio.alphaPauseSmooth!=='function'){
+  if(!audio.paused)audio.pause();
+  apply();return;
+ }
+ waitingToSwitch=true;
+ // Also handle a Stop transition that's already in progress.
+ audio.addEventListener('pause',apply);
+ audio.alphaPauseSmooth(apply);
+}
+ITEMS.forEach(q=>{const b=document.createElement('button');b.type='button';b.id='choice-'+q.n;b.textContent='問'+q.n;b.onclick=()=>chooseQuestion(q);$('choices').append(b)});
 $('play').onclick=async()=>{try{audio.currentTime=0;await audio.play()}catch{$('score').textContent='再生できませんでした。'}};
 $('grade').onclick=()=>{
  if(!fields.some(f=>DictationGrade.tokens(f.value).length)){$('score').textContent='聞こえた英語を入力してください。';fields[0].focus();return}
