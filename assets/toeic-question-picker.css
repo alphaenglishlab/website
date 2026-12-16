@@ -5,3 +5,17 @@
 .question-next{margin:1rem 0}
 .toeic-part-title span{display:inline-block}
 @media (max-width:480px){.prompt .blank{display:flex;margin:.35rem 0}.prompt .blank input{width:100%}}
+
+/* Shared listening navigation: linked pages and in-page exercise choices. */
+nav.problem-nav,.picker-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:1rem 0}
+nav.problem-next{margin:1rem 0}
+nav.problem-nav a,nav.problem-nav [aria-current=page],nav.problem-next a,.picker-row button{
+ box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
+ min-height:44px;min-width:44px;padding:.3rem .65rem;border:1px solid #7290aa;
+ border-radius:.4rem;background:#fff;color:#173450;font-weight:600;text-decoration:none
+}
+nav.problem-nav [aria-current=page],.picker-row button[aria-pressed=true]{background:#173450;color:#fff;border-color:#173450}
+nav.problem-nav a:focus-visible,nav.problem-next a:focus-visible,.picker-row button:focus-visible{
+ outline:3px solid #165687;outline-offset:-4px
+}
+.picker-row button[aria-pressed=true]:focus-visible{outline-color:#fff}
