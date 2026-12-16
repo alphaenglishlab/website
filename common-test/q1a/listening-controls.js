@@ -280,10 +280,16 @@
         prep.then(apply, unavailable);
       } else apply();
     }
-    function ramp(to, ms) {
+    function ramp(to, ms, knownStart) {
       if (mixer && context.state === 'running') {
         const now = context.currentTime;
-        if (mixer.cancelAndHoldAtTime) mixer.cancelAndHoldAtTime(now);
+        if (knownStart !== undefined) {
+          // Preserve the preceding fade; explicitly anchor the rise so that
+          // its first render quantum cannot begin partway up the old curve.
+          if (mixer.cancelAndHoldAtTime) mixer.cancelAndHoldAtTime(now);
+          else mixer.cancelScheduledValues(now);
+          mixer.setValueAtTime(knownStart, now);
+        } else if (mixer.cancelAndHoldAtTime) mixer.cancelAndHoldAtTime(now);
         else {
           const current = mixer.value;
           mixer.cancelScheduledValues(now);
@@ -409,7 +415,7 @@
         if (smoothed) {
           if (usedNative) {
             if (!ramp(1, 45)) restoreNative();
-          } else ramp(1, 45);
+          } else ramp(1, 45, 0);
         }
         rate.value = String(audio.playbackRate);
         update();
