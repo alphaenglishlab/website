@@ -4,14 +4,34 @@ const $=x=>document.getElementById(x), audio=$('audio');
 let active=null,fields=[],draftKey='',hasCurrentGrade=false;
 const raw=(key)=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}};
 function save(){try{localStorage.setItem(draftKey,JSON.stringify(fields.map(x=>x.value)))}catch{}}
+function clearDiagnosis(){
+ const list=$('diagnosis-list');list.replaceChildren();list.hidden=true;
+ fields.forEach(f=>f.removeAttribute('aria-invalid'));
+}
+function showDiagnosis(result){
+ const list=$('diagnosis-list'),cloze=active.blanks.length>0;
+ (result.fields||[result]).forEach((group,i)=>{
+  if(group.errors)fields[i].setAttribute('aria-invalid','true');
+  for(const op of group.ops){
+   if(op.type==='match')continue;
+   const li=document.createElement('li');
+   const detail=op.type==='replace'?'入力「'+op.actual+'」 → 正解「'+op.expected+'」':
+    op.type==='missing'?'抜けた語「'+op.expected+'」':'余分な語「'+op.actual+'」';
+   li.textContent=(cloze?'空欄'+(i+1)+'：':'')+detail;
+   list.append(li);
+  }
+ });
+ list.hidden=!list.children.length;
+}
 function onInput(){
  save();
+ clearDiagnosis();
  if(!hasCurrentGrade)return;
  hasCurrentGrade=false;
  $('score').textContent='解答を変更しました。もう一度採点できます。';
 }
 function activate(item){
- if(active)save();audio.pause();audio.src='dict-'+item.n+'.wav';
+ if(active)save();clearDiagnosis();audio.pause();audio.src='dict-'+item.n+'.wav';
  active=item;draftKey='private-dnc-q1a-draft-'+item.n;
  const holder=$('inputs');holder.replaceChildren();fields=[];let start=0;
  const add=(kind,i)=>{
@@ -32,6 +52,7 @@ $('grade').onclick=()=>{
  if(!fields.some(f=>DictationGrade.tokens(f.value).length)){$('score').textContent='聞こえた英語を入力してください。';fields[0].focus();return}
  const values=fields.map(x=>x.value);
  const r=active.blanks.length?DictationGrade.gradeBlanks(active.blanks,values):DictationGrade.align(active.en,values[0]);
+ clearDiagnosis();showDiagnosis(r);
  hasCurrentGrade=true;$('score').textContent='正答率：'+r.score+'%';$('en').textContent=active.en;$('ja').textContent='（'+active.ja+'）';
  $('review').hidden=false;save();
 };
