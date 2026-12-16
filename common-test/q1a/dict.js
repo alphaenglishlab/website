@@ -13,6 +13,11 @@ function showDiagnosis(result){
  const list=$('diagnosis-list'),cloze=active.blanks.length>0;
  (result.fields||[result]).forEach((group,i)=>{
   if(group.errors)fields[i].setAttribute('aria-invalid','true');
+  if(!DictationGrade.tokens(fields[i].value).length){
+   const li=document.createElement('li');
+   li.textContent=(cloze?'空欄'+(i+1)+'：':'')+'未入力';
+   list.append(li);return;
+  }
   for(const op of group.ops){
    if(op.type==='match')continue;
    const li=document.createElement('li');
@@ -32,6 +37,7 @@ function onInput(){
  $('score').textContent='解答を変更しました。もう一度採点できます。';
 }
 function activate(item){
+ if(active===item)return;
  if(active)save();clearDiagnosis();audio.pause();audio.src='dict-'+item.n+'.wav';
  active=item;draftKey='private-dnc-q1a-draft-'+item.n;
  const holder=$('inputs');holder.replaceChildren();fields=[];let start=0;
@@ -44,8 +50,11 @@ function activate(item){
  raw(draftKey).forEach((v,i)=>{if(fields[i]&&typeof v==='string')fields[i].value=v;});
  $('instructions').textContent=item.blanks.length?'空欄に入る英語を入力してください。':'聞こえた英文をすべて入力してください。';
  hasCurrentGrade=false;$('score').textContent='';$('review').hidden=true;$('review').open=false;
- document.querySelectorAll('#choices button').forEach(b=>b.removeAttribute('aria-current'));
- $('choice-'+item.n).setAttribute('aria-current','true');
+ $('question-title').textContent='第'+item.n+'問';
+ const next=ITEMS[ITEMS.indexOf(item)+1];
+ $('next-row').hidden=!next;if(next)$('next-link').href=questionURL(next);
+ document.querySelectorAll('#choices a').forEach(b=>b.removeAttribute('aria-current'));
+ $('choice-'+item.n).setAttribute('aria-current','page');
 }
 // Keep the outgoing source until the player's existing quiet pause completes.
 function chooseQuestion(item){
@@ -67,15 +76,34 @@ function chooseQuestion(item){
  audio.addEventListener('pause',apply);
  audio.alphaPauseSmooth(apply);
 }
-ITEMS.forEach(q=>{const b=document.createElement('button');b.type='button';b.id='choice-'+q.n;b.textContent='問'+q.n;b.onclick=()=>chooseQuestion(q);$('choices').append(b)});
+function questionURL(item){
+ const u=new URL(location.href);u.searchParams.set('q',item.n);u.hash='';return u.pathname+u.search;
+}
+function fromURL(){
+ const number=new URL(location.href).searchParams.get('q');
+ return ITEMS.find(q=>String(q.n)===number)||ITEMS[0];
+}
+function follow(e,item,moveFocus=false){
+ if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+ e.preventDefault();
+ if(fromURL()!==item)history.pushState(null,'',questionURL(item));
+ chooseQuestion(item);
+ if(moveFocus)$('choice-'+item.n).focus({preventScroll:true});
+}
+ITEMS.forEach(q=>{
+ const a=document.createElement('a');a.id='choice-'+q.n;a.href=questionURL(q);
+ a.textContent='第'+q.n+'問';a.onclick=e=>follow(e,q);$('choices').append(a);
+});
+$('next-link').onclick=e=>{const next=ITEMS[ITEMS.indexOf(active)+1];if(next)follow(e,next,true)};
+window.addEventListener('popstate',()=>chooseQuestion(fromURL()));
 $('play').onclick=async()=>{try{audio.currentTime=0;await audio.play()}catch{$('score').textContent='再生できませんでした。'}};
 $('grade').onclick=()=>{
- if(!fields.some(f=>DictationGrade.tokens(f.value).length)){$('score').textContent='聞こえた英語を入力してください。';fields[0].focus();return}
  const values=fields.map(x=>x.value);
+ const blank=values.every(v=>!DictationGrade.tokens(v).length);
  const r=active.blanks.length?DictationGrade.gradeBlanks(active.blanks,values):DictationGrade.align(active.en,values[0]);
  clearDiagnosis();showDiagnosis(r);
- hasCurrentGrade=true;$('score').textContent='正答率：'+r.score+'%';$('en').textContent=active.en;$('ja').textContent='（'+active.ja+'）';
- $('review').hidden=false;save();
+ hasCurrentGrade=true;$('score').textContent='正答率：'+r.score+'%'+(blank?'（未入力）':'');$('en').textContent=active.en;$('ja').textContent='（'+active.ja+'）';
+ $('review').hidden=false;if(blank)$('review').open=true;save();
 };
-activate(ITEMS[0]);
+activate(fromURL());
 })();
