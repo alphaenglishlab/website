@@ -1,3 +1,54 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow"><title>共通テスト第1問A｜アルファ英語教材</title><style>body{margin:1rem auto;padding:.5rem;max-width:38rem;font:1rem/1.6 system-ui}a{min-height:44px;display:inline-flex;align-items:center}</style></head><body><main><nav aria-label="現在の位置"><a href="../../listening-common-test.html">共通テスト</a> / <a href="../practice/">練習問題</a></nav><h1>共通テスト 第1問A</h1><p>短文リスニング4問</p><p><a href="continuous.html">4問を続けて解く</a></p><p><a href="dictation.html">ディクテーションへ</a></p><ol><li><a href="q1.html">問1</a></li><li><a href="q2.html">問2</a></li><li><a href="q3.html">問3</a></li><li><a href="q4.html">問4</a></li></ol><p id="total" role="status"></p></main><script>
-const s=[1,2,3,4].map(i=>sessionStorage.getItem('private-dnc-q1a-dec12-q'+i));const c=s.filter(x=>x==='1').length;document.querySelector('#total').textContent='完了：'+s.filter(x=>x!==null).length+'/4問　正解：'+c+'/4問　得点：'+(c*4)+'/16点';
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,follow">
+<title>共通テスト第1問A｜アルファ英語教材</title>
+<link rel="stylesheet" href="../../material-navigation.css">
+<style>
+h2{font-size:1.2rem;margin:1.35rem 0 .55rem}.mode-card{min-height:7rem}
+.progress-box{background:#fff;border:1px solid var(--line);border-radius:.9rem;padding:.8rem 1rem;margin:.75rem 0}
+.progress-box p{margin:.15rem 0}.progress-box progress{width:100%;height:.65rem;accent-color:#164597;margin:.35rem 0}
+.question-grid{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.question-grid a{min-height:64px;padding:.75rem;display:flex;flex-direction:column;justify-content:center;gap:.15rem;border:1px solid var(--line);border-radius:.75rem;background:#fff;text-decoration:none;color:var(--accent);font-weight:700}
+.question-grid a:hover{border-color:var(--accent)}
+.question-grid .badge{width:fit-content;max-width:100%;margin-inline-start:0;font-weight:600}
+.question-grid .badge[data-result="correct"]{background:#e1f6e8;color:#155e35}
+.question-grid .badge[data-result="incorrect"]{background:#fce6e5;color:#912b2b}
+.question-grid .badge[data-result="unanswered"]{background:#eef1f5;color:#475569}
+@media(min-width:42rem){.question-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body><main>
+<nav aria-label="現在の位置"><a href="../../listening-common-test.html">共通テスト</a> / <a href="../practice/">練習問題</a> / <span aria-current="page">第1問A</span></nav>
+<header><h1>共通テスト 第1問A</h1><p>短文リスニング・全4問</p></header>
+<h2>4問通し</h2>
+<a class="card mode-card" href="continuous.html"><span class="title">4問を続けて解く</span><span class="desc">4問の放送が終わったら自動採点します。</span><span class="desc" id="continuous-result">前回の成績：未実施</span></a>
+<h2>1問ずつ</h2>
+<div class="progress-box"><p id="total" role="status">完了：0/4問　正解：0/4問　得点：0/16点</p><progress id="progress" value="0" max="4" aria-label="個別練習の完了数"></progress></div>
+<ul class="question-grid" aria-label="個別の問題を選ぶ">
+<li><a href="q1.html">問1 <span id="state-1" class="badge" data-result="unanswered">未実施</span></a></li>
+<li><a href="q2.html">問2 <span id="state-2" class="badge" data-result="unanswered">未実施</span></a></li>
+<li><a href="q3.html">問3 <span id="state-3" class="badge" data-result="unanswered">未実施</span></a></li>
+<li><a href="q4.html">問4 <span id="state-4" class="badge" data-result="unanswered">未実施</span></a></li>
+</ul>
+<h2>ディクテーション</h2><a class="card" href="dictation.html"><span class="title">聞き取って書く</span><span class="desc">同じ題材の英語を入力して復習する。</span></a>
+</main>
+<script>
+'use strict';
+(()=>{
+ const $=id=>document.getElementById(id);
+ function update(){
+  const read=k=>{try{return sessionStorage.getItem(k)}catch{return null}};
+  const scores=[1,2,3,4].map(i=>read('private-dnc-q1a-dec12-q'+i));
+  const count=scores.filter(x=>x==='1'||x==='0').length,correct=scores.filter(x=>x==='1').length;
+  $('total').textContent='完了：'+count+'/4問　正解：'+correct+'/4問　得点：'+correct*4+'/16点';
+  $('progress').value=count;
+  scores.forEach((s,i)=>{const badge=$('state-'+(i+1));badge.dataset.result=s==='1'?'correct':s==='0'?'incorrect':'unanswered';badge.textContent=s==='1'?'✓ 正解':s==='0'?'復習しよう':'未実施'});
+  let result=null;try{result=JSON.parse(read('private-dnc-q1a-dec12-continuous-v1')||'null')}catch{}
+  $('continuous-result').textContent=result&&Number.isInteger(result.correct)&&result.correct>=0&&result.correct<=4?'前回の成績：'+result.correct+'/4問 正解・'+result.correct*4+'/16点':'前回の成績：未実施';
+ }
+ addEventListener('pageshow',update);update();
+})();
 </script></body></html>
