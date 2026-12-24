@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -87,7 +91,7 @@
   <p>At the end of the story, the puppy found its family. The girl smiled and asked Nao to read the book again.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：festival　文化祭／reading corner　読み聞かせコーナー／rug　敷物／arrange　並べる／puppy　子犬／get lost　道に迷う／cover　表紙／read aloud　声に出して読む</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>festival</b>　文化祭</span><span class="g-item"><b>reading corner</b>　読み聞かせコーナー</span><span class="g-item"><b>rug</b>　敷物</span><span class="g-item"><b>arrange</b>　並べる</span><span class="g-item"><b>puppy</b>　子犬</span><span class="g-item"><b>get lost</b>　道に迷う</span><span class="g-item"><b>cover</b>　表紙</span><span class="g-item"><b>read aloud</b>　声に出して読む</span></div></div>
 
 <h2>設問</h2>
 

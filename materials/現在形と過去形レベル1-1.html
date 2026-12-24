@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>Yesterday was Sunday. Ken and Yui visited the city museum with their father. <span class="marker">③</span><u>They left home at nine and took a bus to the museum.</u> They saw old trains and pictures of the sea. <span class="marker">④</span><u>Ken bought a small notebook at the museum shop.</u> After lunch, they walked to the station and came home at four. Ken wrote about the day in his diary before dinner.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：first-year student　1年生の生徒／the earth　地球／toward　～のほうへ／city museum　市立博物館／museum shop　博物館の売店／diary　日記</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>first-year student</b>　1年生の生徒</span><span class="g-item"><b>the earth</b>　地球</span><span class="g-item"><b>toward</b>　～のほうへ</span><span class="g-item"><b>city museum</b>　市立博物館</span><span class="g-item"><b>museum shop</b>　博物館の売店</span><span class="g-item"><b>diary</b>　日記</span></div></div>
 
 <h2>設問</h2>
 
