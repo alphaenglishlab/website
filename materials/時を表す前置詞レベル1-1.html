@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -82,17 +86,22 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>Saki is a member of the school library club. The club will hold a book fair on Saturday, October 18. Members will meet at the library <span class="marker">①</span><u>at nine in the morning</u> and open the doors at ten. Saki has been busy since Monday because many students have brought old books to the club room.</p>
-  <p>On Friday, Saki must finish the price list by five in the afternoon. She will stay at school <span class="marker">②</span><u>until six</u> if she needs more time. <span class="marker">③</span><u>During the lunch break</u>, she will check the list with Ken, the club leader. She has checked books for three days, and she wants to finish within two hours after lunch. The fair was a great success <span class="marker">④</span><u>last year</u>, and many people came in the evening too.</p>
+  <p>Saki is a member of the school library club. Today is Friday, and tomorrow, Saturday, October 18, the club will hold a book fair. Members will meet at the library at nine in the morning and open the doors at ten.</p>
+  <p>Many students have brought old books to the club room since Monday. Saki started checking them on Wednesday, and she has checked them for three days.</p>
+  <p>Saki must finish the price list <span class="marker">①</span><u>by five in the afternoon</u>. After school, the members will set up the library and work <span class="marker">②</span><u>until six in the evening</u>. <span class="marker">③</span><u>During the lunch break</u>, Saki checked the list with Ken, the club leader, and found mistakes. After lunch, she started writing the list again and hopes to finish it within two hours. The fair was a great success <span class="marker">④</span><u>last year</u>, and Saki hopes many people will come again tomorrow.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：member　部員／fair　（本の）市、即売会／club room　部室／price list　値段表／leader　代表、リーダー／success　成功</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>member</b>　部員</span><span class="g-item"><b>fair</b>　（本の）市、即売会</span><span class="g-item"><b>club room</b>　部室</span><span class="g-item"><b>price list</b>　値段表</span><span class="g-item"><b>leader</b>　代表、リーダー</span><span class="g-item"><b>set up</b>　準備する</span><span class="g-item"><b>success</b>　成功</span></div></div>
 
 <h2>設問</h2>
 
 <div class="q">
-  <div class="qhead">Q1　下線部①を日本語に訳しなさい。</div>
-  <div class="field-label">和訳</div>
+  <div class="qhead">Q1　次の各質問に日本語で答えなさい。</div>
+  <p class="src">(1) サキが値段表を仕上げなければならない期限は何時ですか。</p>
+  <p class="src">(2) 部員たちが放課後に図書室の準備をするのは何時までですか。</p>
+  <div class="field-label">(1)</div>
+  <div class="aline"></div>
+  <div class="field-label">(2)</div>
   <div class="aline"></div>
 </div>
 
@@ -131,7 +140,7 @@
 
 <div class="q">
   <div class="qhead">Q5　次の2文を、after を用いて1文に書き換えなさい。</div>
-  <p class="src">Saki finished the list. She went to the club room.</p>
+  <p class="src">The doors opened at ten. Many people came into the library.</p>
   <div class="field-label">英文</div>
   <div class="aline"></div>
 </div>
@@ -150,16 +159,17 @@
 
 <div class="answers">
   <h2>解答</h2>
-  <p><b>Q1</b>　和訳：午前9時に（時刻には at、午前・午後には in を使う）</p>
+  <p><b>Q1</b>　(1) 午後5時（① by five in the afternoon。by は期限「〜までに」）　(2) 午後6時（② until six in the evening。until は継続の終点「〜までずっと」）</p>
   <p><b>Q2</b>　和訳：昼休みの間（に）（during は特定の期間・出来事の間を表す）</p>
   <p><b>Q3</b>　(1) by（「6時までに」という期限には by。until では「6時までずっと」という継続の意味になり宿題を終える期限を表せない。for は期間の長さ、during は出来事の期間を表すので、時刻の six o'clock の前には置けない）　(2) until（「夜10時までずっと開いている」という継続には until。by では期限の意味になり、開店し続ける状態を表せない。for は期間の長さ、during は出来事の期間を表すので、時刻の前には置けない）　(3) during（「長い電車の旅の間」という特定の出来事の期間には during。for は期間の長さを表し、the long train ride のような出来事の名詞の前には置けない。by は期限、until は継続の終点を表すので、ここには合わない）　(4) for（「3時間」という期間の長さには for。during は出来事の名詞の前に置くもので、three hours のような長さを表す語の前には置けない。by は期限、until は終点を表すので、眠った長さを表せない）</p>
   <p><b>Q4</b>　(1) I have lived in this town for ten years.（since は起点となる時点の前に置く。ten years は期間の長さなので for を使う。I have lived in this town since ten years ago. と、since の後ろに起点を表す ten years ago を置く直し方も可）　(2) The lesson starts at nine in the morning.（時刻の前には at を使う。on は曜日や日付の前に置く）</p>
-  <p><b>Q5</b>　After Saki finished the list, she went to the club room.（She went to the club room after she finished the list. も可。after は「〜の後に」という順序を表す。After finishing the list, Saki went to the club room. や After Saki had finished the list, she went to the club room. も可）</p>
-  <p><b>Q6</b>　We will leave next Monday and stay in Kyoto for three days.（next Monday のように next を伴う時の語には前置詞を付けない。期間の長さには for を使う。We will depart next Monday and stay in Kyoto for three days. も可。確定した予定は現在形や現在進行形でも表せるので、We leave next Monday and stay in Kyoto for three days. や We are leaving next Monday and are staying in Kyoto for three days. も可）</p>
+  <p><b>Q5</b>　After the doors opened at ten, many people came into the library.（Many people came into the library after the doors opened at ten. も可。after は先に起こった出来事の側に付ける。逆に付けると「人々が入った後でドアが開いた」になり、順序が逆になる。時制は過去形にそろえる）</p>
+  <p><b>Q6</b>　We will leave next Monday and stay in Kyoto for three days.（next を伴う時の語には前置詞を付けない。期間の長さには for を使う。depart を使う形や、確定した予定を表す現在形・現在進行形の形も可）</p>
 
   <h2>全文和訳</h2>
-  <p>サキは学校の図書クラブの部員です。クラブは10月18日土曜日に本の市を開きます。部員たちは午前9時に図書室に集まり、10時にドアを開けます。多くの生徒が古い本を部室に持ってきたので、サキは月曜日からずっと忙しくしています。</p>
-  <p>金曜日に、サキは午後5時までに値段表を仕上げなければなりません。もっと時間が必要なら、彼女は6時まで学校に残るつもりです。昼休みの間、彼女はクラブの代表であるケンと一緒に表を確かめるつもりです。彼女は3日間本を確かめてきて、昼食の後の2時間以内に仕上げたいと思っています。その市は昨年大成功で、夕方にも多くの人が来ました。</p>
+  <p>サキは学校の図書クラブの部員です。今日は金曜日で、明日、10月18日の土曜日にクラブは本の市を開きます。部員たちは午前9時に図書室に集まり、10時にドアを開けます。</p>
+  <p>多くの生徒が月曜日から古い本を部室に持ってきています。サキは水曜日に本の確認を始め、3日間本を確かめてきました。</p>
+  <p>サキは午後5時までに値段表を仕上げなければなりません。放課後、部員たちは図書室の準備をし、午後6時まで作業します。昼休みの間、サキはクラブの代表であるケンと表を確かめ、間違いを見つけました。昼食の後、表を書き直し始め、2時間以内に仕上げたいと思っています。その市は昨年大成功で、サキは明日も多くの人が来ることを願っています。</p>
 </div>
 
 </body>
