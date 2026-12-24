@@ -53,7 +53,11 @@
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
   }
+  .gloss { display: flex; gap: 4mm; align-items: flex-start; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
     font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif;
@@ -83,10 +87,10 @@
 
 <div class="passage">
   <p>Last Sunday, Ren went to the station to meet his younger sister Mai. <span class="marker">①</span><u>He had been waiting there for thirty minutes when her train arrived.</u> It had been raining since the morning, so his shoes were wet. Mai smiled and said, "Thank you for waiting in the rain."</p>
-  <p>Mai goes to a language school near the station. <span class="marker">②</span><u>She has been studying English there for three years.</u> Yesterday, she said to Ren, "I will take an English test next month." <span class="marker">③</span><u>Ren thought that she would do well on the test.</u> One more thing stayed in her mind. In her science class last week, <span class="marker">④</span><u>her teacher said that the moon moves around the earth.</u></p>
+  <p>As they walked home together, Mai talked about the language school near the station. <span class="marker">②</span><u>She has been studying English there for three years.</u> "I will take an English test next month," she said to Ren. <span class="marker">③</span><u>Ren thought that she would do well on the test.</u> Mai wanted to read English books about science one day. In her science class last week, <span class="marker">④</span><u>her teacher said that the moon moves around the earth.</u> The words stayed in her mind. "I want to learn more about the moon in English," she said. Ren smiled and said, "You will."</p>
 </div>
 
-<div class="gloss"><span style="white-space: nowrap;"><b>語注</b>：language school　語学学校</span>／do well on ～　～で良い結果を出す／stay in one's mind　心に残る／science　理科、科学／moon　月／earth　地球／around　～のまわりを</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>language school</b>　語学学校</span><span class="g-item"><b>do well on ～</b>　～で良い結果を出す</span><span class="g-item"><b>stay in one's mind</b>　心に残る</span><span class="g-item"><b>science</b>　理科、科学</span><span class="g-item"><b>moon</b>　月</span><span class="g-item"><b>earth</b>　地球</span><span class="g-item"><b>around</b>　～のまわりを</span></div></div>
 
 <h2>設問</h2>
 
@@ -105,27 +109,21 @@
 <div class="q">
   <div class="qhead">Q3　次の各文の（　）に入る適切なものを、ア・イから1つずつ選びなさい。</div>
   <p class="src">(1) When I got to the bus stop, it (　　　) for an hour.</p>
-  <div class="choices">ア　had been raining　　イ　rains</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　had been raining　　イ　rains　　答え<span class="symbol-box"></span></div>
   <p class="src">(2) Tom (　　　) soccer since ten o'clock this morning.</p>
-  <div class="choices">ア　has been playing　　イ　plays</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　has been playing　　イ　plays　　答え<span class="symbol-box"></span></div>
   <p class="src">(3) I (　　　) Mr. Sato for five years.</p>
-  <div class="choices">ア　have been knowing　　イ　have known</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　have been knowing　　イ　have known　　答え<span class="symbol-box"></span></div>
 </div>
 
 <div class="q">
   <div class="qhead">Q4　次の各文の（　）に入る適切なものを、ア・イから1つずつ選びなさい。(1)(2) は、言った時点でのこととして、時制の一致にしたがって選びなさい。なお、(3) は普遍的な真理を表す文であり、時制を後退させないものとして選びなさい。</div>
   <p class="src">(1) He said that he (　　　) tired.</p>
-  <div class="choices">ア　is　　イ　was</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　is　　イ　was　　答え<span class="symbol-box"></span></div>
   <p class="src">(2) She said that she (　　　) help me.</p>
-  <div class="choices">ア　will　　イ　would</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　will　　イ　would　　答え<span class="symbol-box"></span></div>
   <p class="src">(3) The teacher said that the earth (　　　) around the sun.</p>
-  <div class="choices">ア　moves　　イ　moved</div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="choices">ア　moves　　イ　moved　　答え<span class="symbol-box"></span></div>
 </div>
 
 <div class="q">
@@ -149,12 +147,6 @@
   <div>答え<span class="symbol-box"></span></div>
 </div>
 
-<div class="q">
-  <div class="qhead">Q7　次の日本文を、She has been で始まる英文にしなさい。</div>
-  <p class="src">彼女は2時間ずっとピアノを弾いています。</p>
-  <div class="aline"></div>
-</div>
-
 <!-- 解答ページ -->
 <div style="break-before: page;"></div>
 <div class="unit-label">時制　レベル1-1</div>
@@ -168,11 +160,10 @@
   <p><b>Q4</b>　(1) イ　(2) イ　(3) ア</p>
   <p><b>Q5</b>　(1) Anna said that she would visit Kyoto.　(2) He has been reading a book since nine o'clock this morning.（He has been reading books since nine o'clock this morning. も可）</p>
   <p><b>Q6</b>　答え：ウ</p>
-  <p><b>Q7</b>　She has been playing the piano for two hours.</p>
 
   <h2>全文和訳</h2>
   <p>この前の日曜日、レンは妹のマイを迎えるために駅へ行きました。彼女の電車が着いたとき、彼はそこで30分間待っていました。朝から雨が降り続いていたので、彼の靴はぬれていました。マイはほほえんで、「雨の中待っていてくれてありがとう」と言いました。</p>
-  <p>マイは駅の近くの語学学校に通っています。彼女はそこで3年間英語を勉強し続けています。昨日、彼女はレンに「来月、英語のテストを受けるつもりです」と言いました。レンは、彼女はそのテストで良い結果を出すだろうと思いました。もう1つ、彼女の心に残っていることがありました。先週の理科の授業で、彼女の先生は、月は地球のまわりを回っていると言いました。</p>
+  <p>一緒に歩いて家に帰る途中、マイは駅の近くの語学学校について話しました。彼女はそこで3年間英語を勉強し続けています。「来月、英語のテストを受けるつもりです」と彼女はレンに言いました。レンは、彼女はそのテストで良い結果を出すだろうと思いました。マイはいつか理科についての英語の本を読みたいと思っていました。先週の理科の授業で、彼女の先生は、月は地球のまわりを回っていると言いました。その言葉が彼女の心に残りました。「英語で月についてもっと学びたいです」と彼女は言いました。レンはほほえんで、「きっとできるよ」と言いました。</p>
 </div>
 
 </body>

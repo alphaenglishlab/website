@@ -52,8 +52,12 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
     font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif;
@@ -82,11 +86,12 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>Last Saturday, Daichi visited an aquarium with his science club. At the entrance, a sign said, “Not more than thirty people can enter this hall at one time.” Inside, the guide talked about whales. Whales and horses are mammals. The guide said, “<span class="marker">①</span><u>A whale is no more a fish than a horse is</u>.” In the next hall, he saw penguins. The penguins were <span class="marker">②</span><u>no less popular than the dolphins</u>, and children stood by their tank.</p>
-  <p>The aquarium keeps <span class="marker">③</span><u>no less than two hundred kinds of animals</u>. Daichi stayed for not less than three hours. At the shop, he bought a whale card. He had <span class="marker">④</span><u>no more than five hundred yen</u> in his wallet, and the card cost four hundred yen. He went home with the card. He wants to visit the aquarium with his family.</p>
+  <p>Last Saturday, Daichi visited an aquarium with his science club. At the entrance, a sign said, “Not more than thirty people can enter this hall at one time,” so his group waited. Daichi thought whales were big fish, but in the first hall the guide said, “<span class="marker">①</span><u>A whale is no more a fish than a horse is</u>.” Daichi was surprised and listened. Whales and horses are mammals, and whales sing and take care of their babies.</p>
+  <p>Next, Daichi hurried to see the dolphins, but a crowd stood by the penguin tank. A baby penguin was learning to swim, and it fell into the water again and again. Everyone laughed and watched it. The penguins were <span class="marker">②</span><u>no less popular than the dolphins</u> that day. Daichi stayed there for a long time and forgot about the dolphins.</p>
+  <p>The aquarium keeps <span class="marker">③</span><u>no less than two hundred kinds of animals</u>. Daichi stayed for not less than three hours. At the shop, he bought a penguin card for his sister. He had <span class="marker">④</span><u>no more than five hundred yen</u> in his wallet, and the card cost four hundred yen. He decided to come again with his family and show them the baby penguin.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：aquarium　水族館／science club　科学部／entrance　入口／at one time　一度に／whale　クジラ／mammal　哺乳類／guide　案内人、ガイド／dolphin　イルカ／tank　水槽／kind　種類</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>aquarium</b>　水族館</span><span class="g-item"><b>science club</b>　科学部</span><span class="g-item"><b>entrance</b>　入口</span><span class="g-item"><b>at one time</b>　一度に</span><span class="g-item"><b>whale</b>　クジラ</span><span class="g-item"><b>mammal</b>　哺乳類</span><span class="g-item"><b>guide</b>　案内人、ガイド</span><span class="g-item"><b>crowd</b>　人だかり</span><span class="g-item"><b>dolphin</b>　イルカ</span><span class="g-item"><b>tank</b>　水槽</span><span class="g-item"><b>kind</b>　種類</span><span class="g-item"><b>wallet</b>　財布</span></div></div>
 
 <h2>設問</h2>
 
@@ -130,8 +135,8 @@
   <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
   <div class="choices">
     ア　Daichi went to the aquarium with his family.<br>
-    イ　Daichi bought a whale card at the shop.<br>
-    ウ　The penguins were more popular than the dolphins.<br>
+    イ　Daichi bought a penguin card at the shop.<br>
+    ウ　The baby penguin swam well from the start.<br>
     エ　Daichi had six hundred yen in his wallet.
   </div>
   <div>答え<span class="symbol-box"></span></div>
@@ -152,8 +157,9 @@
   <p><b>Q6</b>　答え：イ</p>
 
   <h2>全文和訳</h2>
-  <p>先週の土曜日、ダイチは科学部のみんなと水族館を訪れました。入口では、看板に「このホールには一度に30人までしか入れません」と書かれていました。中では、ガイドがクジラについて話しました。クジラとウマは哺乳類です。ガイドは「クジラはウマと同様に魚ではありません」と言いました。次のホールで、彼はペンギンを見ました。ペンギンはイルカに劣らず人気があり、子供たちが水槽のそばに立っていました。</p>
-  <p>その水族館は200種類もの動物を飼育しています。ダイチは少なくとも3時間滞在しました。売店で、彼はクジラのカードを買いました。彼は財布の中にたった500円しか持っておらず、そのカードは400円でした。彼はそのカードを持って帰宅しました。彼は家族と一緒にその水族館を訪れたいと思っています。</p>
+  <p>先週の土曜日、ダイチは科学部のみんなと水族館を訪れました。入口では、看板に「このホールには一度に30人までしか入れません」と書かれていたので、彼のグループは待ちました。ダイチはクジラは大きな魚だと思っていましたが、最初のホールでガイドは「クジラはウマと同様に魚ではありません」と言いました。ダイチは驚いて耳を傾けました。クジラとウマは哺乳類で、クジラは歌い、赤ちゃんの世話をします。</p>
+  <p>次に、ダイチはイルカを見るために急ぎましたが、ペンギンの水槽のそばに人だかりができていました。赤ちゃんペンギンが泳ぎ方を覚えているところで、何度も水の中に落ちました。みんなが笑ってそれを見ていました。その日、ペンギンはイルカに劣らず人気がありました。ダイチは長い間そこにいて、イルカのことを忘れました。</p>
+  <p>その水族館は200種類もの動物を飼育しています。ダイチは少なくとも3時間滞在しました。売店で、彼は妹のためにペンギンのカードを買いました。彼は財布の中にたった500円しか持っておらず、そのカードは400円でした。彼は家族と一緒にまた来て、赤ちゃんペンギンを家族に見せることにしました。</p>
 </div>
 
 </body>
