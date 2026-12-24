@@ -54,6 +54,10 @@
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
   }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
+  .gloss { display: flex; gap: 4mm; align-items: flex-start; }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
     font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif;
@@ -82,44 +86,33 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>Aya gets up at six every morning. <span class="marker">①</span><u>She eats breakfast at home and goes to school by bus</u>. She studies English and history in the morning. History is her favorite subject, and she often reads books about history at night. She has lunch at school and talks with her friends in English.</p>
-  <p>After school, Aya plays soccer with her friends twice a week. <span class="marker">②</span><u>Her brother is in hospital this week</u>, so she visits him after dinner. Last night, she read two sentences in a book: <span class="marker">③</span><u>“The dog is a faithful animal.”</u> <span class="marker">④</span><u>“Dogs are faithful animals.”</u> She thought, “These two sentences have almost the same meaning.”</p>
+  <p>On Sunday, Aya's older brother Daiki hurt his leg in a soccer game. <span class="marker">①</span><u>He is in hospital this week</u>, and he feels sad because he cannot play soccer for a month.</p>
+  <p>At school on Monday, Aya thought about Daiki all morning. <span class="marker">②</span><u>She had lunch at school</u> with her friend Yui, and during the break she drew a picture of Daiki playing soccer. On the back she wrote, “Let's practice together when you come home.”</p>
+  <p>After school, Aya went by bus to see Daiki. When she gave him the picture, his face changed. He smiled for the first time that day and said, “Then I will work hard and get better.” On the way home, Aya decided to visit him again on Wednesday and bring a new picture.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：favorite　一番好きな／subject　教科、科目／twice a week　週に2回／faithful　忠実な／almost　ほとんど／at night　夜に</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>hurt</b>　～を痛める</span><span class="g-item"><b>break</b>　休み時間</span><span class="g-item"><b>on the back</b>　（絵の）裏に</span><span class="g-item"><b>get better</b>　よくなる</span><span class="g-item"><b>on the way home</b>　帰る途中で</span><span class="g-item"><b>for the first time</b>　初めて</span><span class="g-item"><b>faithful</b>　忠実な</span></div></div>
 
 <h2>設問</h2>
 
 <div class="q">
-  <div class="qhead">Q1　下線部①を日本語に訳しなさい。</div>
+  <div class="qhead">Q1　下線部①を日本語に訳しなさい。hospital に冠詞がついていないため、兄が「患者として入院している」ことを表す点に注意しなさい。</div>
   <div class="field-label">和訳</div>
   <div class="aline"></div><div class="aline"></div>
 </div>
 
 <div class="q">
-  <div class="qhead">Q2　下線部②を日本語に訳しなさい。②の hospital に冠詞がついていないため、兄が「患者として入院している」ことを表す点に注意しなさい。</div>
+  <div class="qhead">Q2　下線部②を日本語に訳しなさい。</div>
   <div class="field-label">和訳</div>
   <div class="aline"></div><div class="aline"></div>
 </div>
 
 <div class="q">
-  <div class="qhead">Q3　下線部③と下線部④、および次の文 A について、正しい説明を、次のア〜エから1つ選びなさい。</div>
-  <p class="src">A：A dog is a faithful animal.</p>
-  <div class="choices">
-    ア　A・③・④はすべて、特定の1匹の犬について述べた文である。<br>
-    イ　Aは任意の1匹を取り上げて犬全体を代表させ、③は犬という種全体を1つのまとまりとして述べ、④は無冠詞の複数形で犬全体の性質を述べており、3文はほぼ同じ意味を表す総称の文である。<br>
-    ウ　③の the は、前に出てきた特定の犬を指す定冠詞であるため、③だけは総称の文ではない。<br>
-    エ　④は冠詞がないため文法的に誤った文であり、正しくは The dogs are faithful animals. とすべきである。
-  </div>
-  <div>答え<span class="symbol-box"></span></div>
-</div>
-
-<div class="q">
-  <div class="qhead">Q4　次の各文の（　）内に、a・the・×（無冠詞）のうち正しいものを1つ書きなさい。文脈から冠詞が一意に決まることを確認して判断すること。なお、(3)は猫という動物全体について一般的に述べた文として判断しなさい。</div>
-  <p class="src">(1) We go to school by (　　　) train.</p>
+  <div class="qhead">Q3　次の各文の（　）内に、a・the・×（無冠詞）のうち正しいものを1つ書きなさい。なお、(4)は犬という動物全体について一般的に述べた文として判断しなさい。</div>
+  <p class="src">(1) We go to school by (　　　) bus.</p>
   <p class="src">(2) They had (　　　) lunch at a small restaurant near the station.</p>
-  <p class="src">(3) (　　　) cats are small and quiet animals.</p>
-  <p class="src">(4) I saw a cat in the garden. (　　　) cat was black.</p>
+  <p class="src">(3) Aya went to (　　　) hospital to see her brother.</p>
+  <p class="src">(4) (　　　) dogs are faithful animals.</p>
   <div class="field-label">(1)</div>
   <div class="sline"></div>
   <div class="field-label">(2)</div>
@@ -131,7 +124,7 @@
 </div>
 
 <div class="q">
-  <div class="qhead">Q5　次の文は、総称を表す a ＋単数形の文です。これを、(1) the ＋単数形の文、(2) 無冠詞＋複数形の文に、それぞれ書き換えなさい。意味がほぼ同じになるようにすること。</div>
+  <div class="qhead">Q4　次の文は、総称を表す a ＋単数形の文です。これを、(1) the ＋単数形の文、(2) 無冠詞＋複数形の文に、それぞれ書き換えなさい。意味がほぼ同じになるようにすること。</div>
   <p class="src">A lion is a strong animal.</p>
   <div class="field-label">(1)</div>
   <div class="aline"></div>
@@ -140,21 +133,21 @@
 </div>
 
 <div class="q">
-  <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
-  <div class="choices">
-    ア　Aya goes to school by train and studies history in the afternoon.<br>
-    イ　Aya plays soccer with her brother twice a week.<br>
-    ウ　Aya visits her brother after dinner because he is in hospital this week.<br>
-    エ　Aya read the two sentences about dogs in the morning before school.
-  </div>
-  <div>答え<span class="symbol-box"></span></div>
+  <div class="qhead">Q5　次の日本語を英語に直しなさい。</div>
+  <p class="src">私の兄は、バスで学校へ行きます。</p>
+  <div class="field-label">英作文</div>
+  <div class="aline"></div>
 </div>
 
 <div class="q">
-  <div class="qhead">Q7　次の日本語を英語に直しなさい。</div>
-  <p class="src">私の父は電車で仕事に行きます。</p>
-  <div class="field-label">英作文</div>
-  <div class="aline"></div>
+  <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
+  <div class="choices">
+    ア　Aya drew the picture at the hospital after she arrived there.<br>
+    イ　Daiki smiled because Aya gave him a picture of him playing soccer.<br>
+    ウ　Aya went to see Daiki by train on Monday morning.<br>
+    エ　Daiki will play soccer again next week.
+  </div>
+  <div>答え<span class="symbol-box"></span></div>
 </div>
 
 <!-- 解答ページ -->
@@ -164,17 +157,17 @@
 
 <div class="answers">
   <h2>解答</h2>
-  <p><b>Q1</b>　和訳：彼女は家で朝食を食べ、バスで学校へ行きます（goes to school は生徒として通学することを表し、breakfast と by bus は無冠詞が原則）</p>
-  <p><b>Q2</b>　和訳：彼女の兄は今週、入院しています</p>
-  <p><b>Q3</b>　答え：イ（総称は a ＋単数形、the ＋単数形、無冠詞＋複数形の3つの形で表すことができ、意味はほぼ同じになる。③の the は特定の犬を指すものではない）</p>
-  <p><b>Q4</b>　(1) ×（by ＋交通手段は無冠詞）　(2) ×（食事の名前は原則として無冠詞）　(3) ×（総称の複数形は無冠詞）　(4) the（再出の名詞には the をつける）</p>
-  <p><b>Q5</b>　(1) The lion is a strong animal.　(2) Lions are strong animals.（(2)で a strong animal の a を残した Lions are a strong animal. は数は一致せず不可）</p>
-  <p><b>Q6</b>　答え：ウ</p>
-  <p><b>Q7</b>　My father goes to work by train.（by ＋交通手段は無冠詞にする。My father takes the train to work. も可）</p>
+  <p><b>Q1</b>　和訳：彼は今週、入院しています（in hospital は、患者として病院にいることを表し、hospital は無冠詞になる）</p>
+  <p><b>Q2</b>　和訳：彼女は学校で昼食を食べました（lunch は食事の名前なので無冠詞が原則。at school は生徒として学校にいることを表す）</p>
+  <p><b>Q3</b>　(1) ×（by ＋交通手段は無冠詞）　(2) ×（食事の名前は原則として無冠詞）　(3) the（見舞いに病院という場所へ行く場合は、通常の名詞として the をつける。本文の in hospital（患者として入院している）と対比）　(4) ×（無冠詞＋複数形で種全体を表す総称。the をつけると特定の犬の集まりを指すことになり、a は複数形の名詞にはつかない）</p>
+  <p><b>Q4</b>　(1) The lion is a strong animal.　(2) Lions are strong animals.（(2)で a を残した Lions are a strong animal. は数が一致せず不可）</p>
+  <p><b>Q5</b>　My brother goes to school by bus.（by ＋交通手段と、生徒として通う school は無冠詞。My brother takes the bus to school. も可）</p>
+  <p><b>Q6</b>　答え：イ（ア：絵を描いたのは学校の休み時間。ウ：バスで、月曜の放課後。エ：サッカーができないのは1か月間）</p>
 
   <h2>全文和訳</h2>
-  <p>アヤは毎朝6時に起きます。彼女は家で朝食を食べ、バスで学校へ行きます。彼女は午前中に英語と歴史を勉強します。歴史は彼女の一番好きな教科で、彼女は夜によく歴史についての本を読みます。彼女は学校で昼食を食べ、友達と英語で話します。</p>
-  <p>放課後、アヤは週に2回、友達とサッカーをします。彼女の兄は今週、入院しているので、彼女は夕食の後に彼を訪ねます。昨夜、彼女は本の中で2つの文を読みました。「犬は忠実な動物です。」「犬は忠実な動物です。」彼女は「この2つの文はほとんど同じ意味だ。」と思いました。</p>
+  <p>日曜日、アヤの兄ダイキはサッカーの試合で脚を痛めました。彼は今週入院していて、1か月間サッカーができないので、悲しく感じています。</p>
+  <p>月曜日、学校でアヤは午前中ずっとダイキのことを考えていました。彼女は友人のユイと一緒に学校で昼食を食べ、休み時間に、サッカーをしているダイキの絵を描きました。絵の裏に、彼女は「家に帰ってきたら、一緒に練習しよう。」と書きました。</p>
+  <p>放課後、アヤはバスでダイキに会いに行きました。彼女が彼に絵を渡すと、彼の表情が変わりました。彼はその日初めて笑顔になり、「じゃあ、頑張ってよくなるよ。」と言いました。帰る途中、アヤは水曜日にもう一度彼を訪ねて、新しい絵を持っていくことに決めました。</p>
 </div>
 
 </body>

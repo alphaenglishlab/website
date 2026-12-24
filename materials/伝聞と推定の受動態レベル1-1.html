@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -82,11 +86,11 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>Our town has a famous cherry tree near the station. <span class="marker">①</span><u>It is said that the tree is more than two hundred years old.</u> <span class="marker">②</span><u>The tree is believed to bring good luck to students.</u> For this reason, many students visit the tree in spring before exams. The tree is thought to be the oldest cherry tree in the prefecture. It is also a symbol of our town.</p>
-  <p>A farmer, Gen, is said to have planted the tree long ago. This spring, the tree is in the local news again. An expert checked the tree last week. In the newspaper, the tree was reported to be healthy. <span class="marker">③</span><u>The tree is expected to bloom in early April this year.</u> <span class="marker">④</span><u>Visitors are supposed to stay on the path near the tree.</u> A small sign by the path says, “Please protect the roots.”</p>
+  <p>Our town has a famous cherry tree near the station. A farmer named Gen is said to have planted it long ago. <span class="marker">①</span><u>It is said that the tree is more than two hundred years old</u>. <span class="marker">②</span><u>The tree is believed to bring good luck to students</u> before their exams. It is also thought to be the oldest cherry tree in the prefecture.</p>
+  <p>This spring, an expert checked the tree in late March. In the local newspaper, the tree was reported to be healthy. <span class="marker">③</span><u>It was expected to bloom in early April this year</u>, so many students planned a visit before their exams. <span class="marker">④</span><u>Visitors are supposed to stay on the path near the tree</u>. A small sign by the path says, “Please protect the roots.” On April 4, the first flowers opened. Students and their families stood on the path, took pictures, and smiled. This year, too, the old tree gave the town a happy start to spring.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：cherry tree　桜の木／more than　～を超える／good luck　幸運／prefecture　県／symbol　象徴／farmer　農家（の人）／expert　専門家／bloom　（花が）咲く／path　小道／roots　根／protect　守る</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>cherry tree</b>　桜の木</span><span class="g-item"><b>farmer</b>　農家（の人）</span><span class="g-item"><b>more than</b>　～を超える</span><span class="g-item"><b>good luck</b>　幸運</span><span class="g-item"><b>prefecture</b>　県</span><span class="g-item"><b>expert</b>　専門家</span><span class="g-item"><b>bloom</b>　（花が）咲く</span><span class="g-item"><b>path</b>　小道</span><span class="g-item"><b>sign</b>　看板</span><span class="g-item"><b>roots</b>　根</span><span class="g-item"><b>protect</b>　守る</span></div></div>
 
 <h2>設問</h2>
 
@@ -105,15 +109,13 @@
 <div class="q">
   <div class="qhead">Q3　下線部③の表す意味として正しいものを、次のア〜エから1つ選びなさい。</div>
   <div class="choices">
-    ア　その木は4月上旬に咲くことになっている。<br>
-    イ　その木は4月上旬に咲くと予想されている。<br>
-    ウ　その木は4月上旬に咲いたと言われている。<br>
-    エ　その木は4月上旬に咲かなければならない。
+    ア　その木は4月上旬に咲くことになっていた。<br>
+    イ　その木は4月上旬に咲くと予想されていた。<br>
+    ウ　その木は4月上旬に咲いたと言われていた。<br>
+    エ　その木は4月上旬に咲かなければならなかった。
   </div>
   <div>答え<span class="symbol-box"></span></div>
 </div>
-
-<div style="break-before: page;"></div>
 
 <div class="q">
   <div class="qhead">Q4　次の文を、主語を Mr. Hara にして、be thought to を使ってほぼ同じ意味の文に書き換えなさい。</div>
@@ -130,10 +132,10 @@
 <div class="q">
   <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
   <div class="choices">
-    ア　The expert said the tree was not healthy.<br>
-    イ　Many students visit the tree after their exams.<br>
-    ウ　People expect flowers on the tree in early April this year.<br>
-    エ　Visitors can walk anywhere around the tree.
+    ア　The expert reported that the tree was not healthy.<br>
+    イ　Gen planted the tree last week.<br>
+    ウ　The first flowers opened in early April this year.<br>
+    エ　Visitors can walk near the roots to see the flowers.
   </div>
   <div>答え<span class="symbol-box"></span></div>
 </div>
@@ -146,15 +148,15 @@
 <div class="answers">
   <h2>解答</h2>
   <p><b>Q1</b>　和訳：その木は樹齢が200年を超えると言われています（「その木は200年より古いと言われています」も可）</p>
-  <p><b>Q2</b>　和訳：訪れる人々は、その木の近くの小道にとどまることになっています</p>
-  <p><b>Q3</b>　答え：イ</p>
-  <p><b>Q4</b>　Mr. Hara is thought to know many old stories about the town.</p>
-  <p><b>Q5</b>　A famous singer is said to have visited this town two years ago.</p>
-  <p><b>Q6</b>　答え：ウ</p>
+  <p><b>Q2</b>　和訳：訪れる人々は、その木の近くの小道にとどまることになっています（be supposed to は決まり・約束を表す）</p>
+  <p><b>Q3</b>　答え：イ（be expected to は「〜すると予想されている」。アは be supposed to の意味で、③とは形も意味も異なる）</p>
+  <p><b>Q4</b>　Mr. Hara is thought to know many old stories about the town.（that 節の主語を主語にし、that 節の動詞 knows を to know にする）</p>
+  <p><b>Q5</b>　A famous singer is said to have visited this town two years ago.（訪問は2年前の過去の出来事なので、to have visited とする）</p>
+  <p><b>Q6</b>　答え：ウ（ア：専門家が調べ、新聞では健康だと報じられた。イ：ゲンが木を植えたのはずっと昔のこととされている。エ：訪れる人々は小道にとどまることになっている）</p>
 
   <h2>全文和訳</h2>
-  <p>私たちの町には、駅の近くに有名な桜の木があります。その木は樹齢が200年を超えると言われています。その木は学生に幸運をもたらすと信じられています。このため、多くの学生が試験の前に春にその木を訪れます。その木は県で最も古い桜の木だと考えられています。その木は私たちの町の象徴でもあります。</p>
-  <p>農家のゲンは、ずっと昔にその木を植えたと言われています。今年の春、その木はまた地元のニュースになっています。専門家が先週その木を調べました。新聞では、その木は健康だと報じられました。その木は今年、4月上旬に咲くと予想されています。訪れる人々は、その木の近くの小道にとどまることになっています。小道のそばにある小さな看板には、「根を守ってください」とあります。</p>
+  <p>私たちの町には、駅の近くに有名な桜の木があります。ゲンという名の農家の人が、ずっと昔にその木を植えたと言われています。その木は樹齢が200年を超えると言われています。その木は、試験の前に学生に幸運をもたらすと信じられています。また、その木は県で最も古い桜の木だと考えられています。</p>
+  <p>今年の春、専門家が3月下旬にその木を調べました。地元の新聞では、その木は健康だと報じられました。その木は今年、4月上旬に咲くと予想されていたので、多くの学生が試験の前にその木を訪れる計画を立てました。訪れる人々は、その木の近くの小道にとどまることになっています。小道のそばにある小さな看板には「根を守ってください」と書かれています。4月4日に、最初の花が開きました。学生たちとその家族は小道に立ち、写真を撮り、ほほえみました。今年も、その老いた木は町に幸せな春の始まりをもたらしました。</p>
 </div>
 
 </body>

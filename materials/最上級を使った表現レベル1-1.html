@@ -52,8 +52,12 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
     font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif;
@@ -82,11 +86,12 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>In May, Class 2-B made a small guidebook about their town for new students. The students visited three parks, two museums, and the town library. They asked one hundred people about good places for families. Green Park was <span class="marker">①</span><u>by far the most popular place in the town</u>. It is <span class="marker">②</span><u>one of the oldest parks in the town</u>, and many families go there on Sundays.</p>
-  <p>Hill Park is <span class="marker">③</span><u>the second largest park in the town</u>. It has <span class="marker">④</span><u>the highest hill of the three parks</u>, and it is easily the best place for a wide view. For study, the town library was much the most useful place of all. Their teacher called the finished guidebook quite the best work of the class this year. The class put it at the entrance of the school library.</p>
+  <p>Last month, Yuna's class decided to make a guidebook about the town for new students. First, they asked one hundred people, but they could not agree on the best place. Green Park got more votes than the others, so it was <span class="marker">①</span><u>by far the most popular place in the town</u>. The next Saturday, they visited three parks and the library to check the facts.</p>
+  <p>At Green Park, an old man told them the park opened in 1920, earlier than they thought. So Yuna wrote, "It is <span class="marker">②</span><u>one of the oldest parks in the town</u>." Then they went to Hill Park. Many thought it was the largest park, but a sign showed it was the second largest park, and its hill was the highest of the three. They climbed the hill. From the top, they saw the whole town, so Yuna wrote that it was easily the best place for a view.</p>
+  <p>In the library, many students were studying quietly, and the class did their homework there too. For the class's homework, it was much the most useful place of all. When the guidebook was finished, their teacher said it was quite the best work of the class this year.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：guidebook　案内書、ガイドブック／museum　博物館／view　眺め／entrance　入口／useful　役に立つ／finished　完成した／work　作品、成果物</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>guidebook</b>　案内書、ガイドブック</span><span class="g-item"><b>agree</b>　意見が一致する</span><span class="g-item"><b>vote</b>　票</span><span class="g-item"><b>whole</b>　全体の</span><span class="g-item"><b>view</b>　眺め</span><span class="g-item"><b>quietly</b>　静かに</span></div></div>
 
 <h2>設問</h2>
 
@@ -130,10 +135,10 @@
 <div class="q">
   <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
   <div class="choices">
-    ア　Green Park is one of the newest parks in the town.<br>
+    ア　Green Park opened last year.<br>
     イ　Hill Park is the largest park in the town.<br>
-    ウ　The town library was the most useful place for study.<br>
-    エ　The teacher put the guidebook at the entrance of the school library.
+    ウ　The library was the most useful place for homework.<br>
+    エ　Green Park got very few votes.
   </div>
   <div>答え<span class="symbol-box"></span></div>
 </div>
@@ -153,8 +158,9 @@
   <p><b>Q6</b>　答え：ウ</p>
 
   <h2>全文和訳</h2>
-  <p>5月に、2年B組は新入生のために自分たちの町についての小さな案内書を作りました。生徒たちは3つの公園と2つの博物館、そして町の図書館を訪れました。彼らは100人に、家族連れによい場所について尋ねました。グリーンパークは町の中で断然最も人気のある場所でした。それは町で最も古い公園の1つで、多くの家族が日曜日にそこへ行きます。</p>
-  <p>ヒルパークは町で2番目に大きい公園です。それには3つの公園の中で最も高い丘があり、広い眺めを得るには文句なしに一番よい場所です。勉強のためには、町の図書館がすべての場所の中で断然最も役に立つ場所でした。先生は、完成した案内書を今年のクラスで断然一番の成果物だと呼びました。クラスはそれを学校の図書館の入口に置きました。</p>
+  <p>先月、ユナのクラスは新入生のためにその町についての案内書を作ることにしました。まず、彼らは100人に尋ねましたが、最良の場所について意見が一致しませんでした。グリーンパークは他の場所より多くの票を得たので、町の中で断然最も人気のある場所でした。次の土曜日、彼らは事実を確かめるために、3つの公園と図書館を訪れました。</p>
+  <p>グリーンパークでは、年配の男性が、公園は彼らが思っていたより早く1920年に開かれたと彼らに話しました。そこでユナは「それは町で最も古い公園の1つです」と書きました。次に彼らはヒルパークへ行きました。多くの人はそれが最も大きい公園だと思っていましたが、標識には、それが2番目に大きい公園で、その丘が3つの中で最も高いことが示されていました。彼らは丘に登りました。頂上から町全体が見えたので、ユナは、眺めのためには間違いなく一番よい場所だと書きました。</p>
+  <p>図書館では、多くの生徒が静かに勉強していて、クラスもそこで宿題をしました。クラスの宿題のためには、それはすべての場所の中で断然最も役に立つ場所でした。案内書が完成したとき、先生は、それは今年のクラスで文句なしに一番の成果物だと言いました。</p>
 </div>
 
 </body>
