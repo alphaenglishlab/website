@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p><span class="marker">②</span><u>The year 1976 saw the opening of the first station in the village</u>. After that, <span class="marker">③</span><u>the new station brought many visitors to the village</u>, and small shops opened near it. Today, <span class="marker">④</span><u>the small museum beside the station tells visitors the story of the village</u>. Yuki wrote in her diary that she wanted to visit the village again with her friends.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：black-and-white　白黒の／nearest　最も近い／opening　開業、開設／museum　博物館、資料館／diary　日記</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>black-and-white</b>　白黒の</span><span class="g-item"><b>nearest</b>　最も近い</span><span class="g-item"><b>opening</b>　開業、開設</span><span class="g-item"><b>museum</b>　博物館、資料館</span><span class="g-item"><b>diary</b>　日記</span></div></div>
 
 <h2>設問</h2>
 

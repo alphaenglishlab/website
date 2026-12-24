@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -85,7 +89,7 @@
   <p>We arrived at the museum at nine. A guide showed us an old clock. <span class="marker">③</span><u>It was made about two hundred years ago, and it still worked</u>. Then we joined an experiment with a small robot. <span class="marker">④</span><u>It was interesting to see the robot move its arms and legs</u>. We learned a lot from the guide's talk, and we left the museum at noon.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：science museum　科学館／arrive at　～に到着する／guide　案内人、ガイド／experiment　実験／robot　ロボット／still　まだ、それでもなお</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>science museum</b>　科学館</span><span class="g-item"><b>arrive at</b>　～に到着する</span><span class="g-item"><b>guide</b>　案内人、ガイド</span><span class="g-item"><b>experiment</b>　実験</span><span class="g-item"><b>robot</b>　ロボット</span><span class="g-item"><b>still</b>　まだ、それでもなお</span></div></div>
 
 <h2>設問</h2>
 

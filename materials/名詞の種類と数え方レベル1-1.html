@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>At noon, the class ate lunch in the farm kitchen. The cook served <span class="marker">③</span><u>chicken with rice</u>, and each student drank a cup of tea. For Sana, the farm work was <span class="marker">④</span><u>a new experience</u>. Mr. Tanaka said, “Experience comes from trying small jobs again and again.” Sana thanked him for his kindness and promised to visit again.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：yard　庭／pond　池／thin　薄い／serve　（食事を）出す／welcome　迎える／again and again　何度も繰り返して</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>yard</b>　庭</span><span class="g-item"><b>pond</b>　池</span><span class="g-item"><b>thin</b>　薄い</span><span class="g-item"><b>serve</b>　（食事を）出す</span><span class="g-item"><b>welcome</b>　迎える</span><span class="g-item"><b>again and again</b>　何度も繰り返して</span></div></div>
 
 <h2>設問</h2>
 

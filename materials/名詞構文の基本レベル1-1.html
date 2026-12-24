@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>The library finally opened in April. On the first day, more than two hundred students visited it. Ms. Kato, the librarian, had prepared a special corner for new books. <span class="marker">③</span><u>Her kindness to new students</u> is well known, and she always helps them find good books. This year, the school also started a reading program for younger students. Teachers hope that <span class="marker">④</span><u>the development of this program</u> will give every child a chance to enjoy reading.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：project　計画、事業／principal　校長／librarian　司書／corner　一角、コーナー／program　プログラム、取り組み</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>project</b>　計画、事業</span><span class="g-item"><b>principal</b>　校長</span><span class="g-item"><b>librarian</b>　司書</span><span class="g-item"><b>corner</b>　一角、コーナー</span><span class="g-item"><b>program</b>　プログラム、取り組み</span></div></div>
 
 <h2>設問</h2>
 

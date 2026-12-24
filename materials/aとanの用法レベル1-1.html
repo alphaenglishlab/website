@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>When Ken left the library, he saw <span class="marker">③</span><u>a university student standing on a one-way street</u>. The student was carrying a heavy box alone. Just then, <span class="marker">④</span><u>a Mr. Tanaka came out of a small shop and helped the student</u>. Ken smiled and thought, “People in this town are kind. I want a dog someday, too.”</p>
 </div>
 
-<div class="gloss"><b>語注</b>：librarian　図書館員、司書／faithful　忠実な／notebook　ノート／one-way street　一方通行の通り／carry　運ぶ／alone　一人で</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>librarian</b>　図書館員、司書</span><span class="g-item"><b>faithful</b>　忠実な</span><span class="g-item"><b>notebook</b>　ノート</span><span class="g-item"><b>one-way street</b>　一方通行の通り</span><span class="g-item"><b>carry</b>　運ぶ</span><span class="g-item"><b>alone</b>　一人で</span></div></div>
 
 <h2>設問</h2>
 

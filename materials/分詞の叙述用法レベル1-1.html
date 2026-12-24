@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>Mina picked up cups near the flowers. Then she found <span class="marker">③</span><u>some garden tools left near the back gate</u>. She carried them to Mr. Sato, our teacher. He smiled and asked us to keep <span class="marker">④</span><u>the back gate closed</u> during the lunch break. At noon, the garden was clean and bright again. We sat on a bench and ate sandwiches together. We were glad to see the garden ready for Monday.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：ground　地面／tap　蛇口／garden tools　園芸用具／back gate　裏門／lunch break　昼休み／bench　ベンチ</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>ground</b>　地面</span><span class="g-item"><b>tap</b>　蛇口</span><span class="g-item"><b>garden tools</b>　園芸用具</span><span class="g-item"><b>back gate</b>　裏門</span><span class="g-item"><b>lunch break</b>　昼休み</span><span class="g-item"><b>bench</b>　ベンチ</span></div></div>
 
 <h2>設問</h2>
 

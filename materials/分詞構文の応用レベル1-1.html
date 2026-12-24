@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -85,7 +89,7 @@
   <p>Last Saturday, our class visited a small farm near our town. <span class="marker">①</span><u>Having finished our morning work in the fields</u>, we ate lunch under a large tree. <span class="marker">②</span><u>The sun shining brightly</u>, we did not need our jackets. After lunch, the farmer told us about his work. <span class="marker">③</span><u>Judging from his smile</u>, he really loved the farm. Generally speaking, farm work is hard, but we enjoyed the fresh air. In the afternoon, we picked vegetables and carried them to a small shop near the gate. <span class="marker">④</span><u>Weather permitting</u>, we will visit the farm again next month. Before we left, everyone agreed to write a short report about the day.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：field　畑／brightly　明るく／fresh　新鮮な／vegetable　野菜／report　レポート、報告</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>field</b>　畑</span><span class="g-item"><b>brightly</b>　明るく</span><span class="g-item"><b>fresh</b>　新鮮な</span><span class="g-item"><b>vegetable</b>　野菜</span><span class="g-item"><b>report</b>　レポート、報告</span></div></div>
 
 <h2>設問</h2>
 
