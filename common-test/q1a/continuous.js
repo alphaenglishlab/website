@@ -35,12 +35,33 @@
   let total=0;
   for(const [j,key] of keys.entries()){
    const n=j+1,v=values.get('q'+n),right=v===String(key);total+=Number(right);
-   document.querySelector('[data-verdict="'+n+'"]').textContent=v===null?'未解答。':right?'正解。':'不正解。';
+   const verdict=get('verdict-'+n);
+   verdict.dataset.result=v===null?'unanswered':right?'correct':'incorrect';
+   verdict.textContent=v===null?'未解答':right?'✓ 正解':'× 不正解';
+   verdict.hidden=false;
+   for(const input of fields[j].querySelectorAll('input[type="radio"]')){
+    const selected=v===input.value,correct=input.value===String(key);
+    if(!selected&&!correct)continue;
+    const label=input.closest('label');
+    label.dataset.result=correct?'correct':'incorrect';
+    const mark=document.createElement('span');mark.className='choice-result';
+    mark.dataset.result=label.dataset.result;
+    mark.textContent=correct?(selected?'✓ 正解・あなたの解答':'✓ 正解'):'× あなたの解答';
+    label.append(mark);
+   }
    get('review-'+n).hidden=false;
   }
   status.textContent='4問の放送が終わりました。';
-  score.textContent='正解：'+total+'/4問　得点：'+(total*4)+'/16点';score.hidden=false;
+  const perfect=total===keys.length;
+  score.dataset.result=perfect?'perfect':total?'partial':'none';
+  get('result-title').textContent=perfect?'全問正解！':'採点結果';
+  get('result-points').textContent=total+'/4問 正解　'+(total*4)+'/16点';
+  get('result-message').textContent=perfect?'すべて聞き取れました！':total===3?'あと1問！ 復習して満点を目指しましょう。':total===2?'半分正解です。聞き直してさらに伸ばしましょう。':total===1?'1問正解です。1問ずつ復習しましょう。':'聞き直して、次の挑戦につなげましょう。';
+  try{sessionStorage.setItem('private-dnc-q1a-dec12-continuous-v1',JSON.stringify({correct:total}));}catch{}
+  score.hidden=false;form.classList.add('graded');
   document.body.classList.add('graded');
+  score.focus({preventScroll:true});
+  score.scrollIntoView({behavior:'instant',block:'start'});
  });
  addEventListener('pagehide',()=>{
   if(!['loading','running'].includes(phase))return;
