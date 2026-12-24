@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -82,11 +86,12 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>Last Saturday, Mina visited a small town with her younger brother Ken. They went there to see an old castle on a hill. When they arrived at the station, Ken looked up and smiled. <span class="marker">①</span><u>On the hill stood an old castle with a tall tower</u>. A guide was waiting for them near the exit of the station. “Welcome,” she said. “From the castle, we can see the whole town.”</p>
-  <p>Mina and Ken first walked to the bus stop at the foot of the hill. After a few minutes, Mina said, “<span class="marker">②</span><u>Here comes the bus</u>.” Ken then saw Mr. Tanaka, a teacher from their school, walking toward them. “<span class="marker">③</span><u>Here he comes, too</u>,” Ken said. On the bus, Ken said, “I want to climb the tower.” “<span class="marker">④</span><u>So do I</u>,” Mina said with a smile. “But I do not want to walk in the rain.” “Neither do I,” Ken answered, and they both laughed.</p>
+  <p>Last Saturday, Mina visited a small town with her younger brother Ken. They went there to see an old castle on a hill. At the station, Ken looked up and smiled. <span class="marker">①</span><u>On the hill stood an old castle with a tall tower</u>. A guide was waiting for them near the exit of the station. “Welcome,” she said. “From the castle, we can see the whole town.”</p>
+  <p>Mina and Ken first walked to the bus stop at the foot of the hill. After a few minutes, Mina said, “<span class="marker">②</span><u>Here comes the bus</u>.” Ken then saw their teacher, Mr. Tanaka, walking toward them. “<span class="marker">③</span><u>Here he comes, too</u>,” Ken said. They got on the bus and went up the hill. On the way, Ken said, “I want to climb the tower.” “<span class="marker">④</span><u>So do I</u>,” Mina said with a smile.</p>
+  <p>The bus stopped in front of the castle gate. Then they climbed the tower together. From the top, they could see the whole town: the station, the river, and the red roofs of the houses. “I don't want to go down yet,” Ken said. “Neither do I,” Mina answered. They stayed there a little longer and enjoyed the view.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：castle　城／tower　塔／guide　案内人、ガイド／exit　出口／foot（of the hill）　（丘の）ふもと／toward　～の方へ／climb　登る</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>castle</b>　城</span><span class="g-item"><b>tower</b>　塔</span><span class="g-item"><b>guide</b>　案内人、ガイド</span><span class="g-item"><b>exit</b>　出口</span><span class="g-item"><b>foot (of the hill)</b>　（丘の）ふもと</span><span class="g-item"><b>toward</b>　～の方へ</span><span class="g-item"><b>climb</b>　登る</span><span class="g-item"><b>gate</b>　門</span><span class="g-item"><b>roof</b>　屋根</span></div></div>
 
 <h2>設問</h2>
 
@@ -142,8 +147,8 @@
   <div class="choices">
     ア　Mina and Ken met their guide for the first time on the bus.<br>
     イ　Mr. Tanaka was waiting for Mina and Ken at the station.<br>
-    ウ　Mina wanted to climb the tower, and Ken wanted the same thing.<br>
-    エ　Ken wanted to walk in the rain, but Mina did not.
+    ウ　Mina and Ken climbed the tower and saw the whole town.<br>
+    エ　Ken wanted to go down from the tower soon, but Mina did not.
   </div>
   <div>答え<span class="symbol-box"></span></div>
 </div>
@@ -160,11 +165,12 @@
   <p><b>Q3</b>　(1) Beside the river stood a small shop.　(2) Here comes the train.</p>
   <p><b>Q4</b>　(1) Here he comes with our tickets.　(2) So do I.</p>
   <p><b>Q5</b>　(1) So was I.　(2) Neither can I.</p>
-  <p><b>Q6</b>　答え：ウ（ア：ガイドとは駅の出口の近くで会っており、バスの中ではない。イ：田中先生はバス停の方へ歩いて来たのであり、駅で待っていたのではない。エ：ケンは雨の中を歩きたくないと言っており、逆である）</p>
+  <p><b>Q6</b>　答え：ウ（ア：ガイドとは駅の出口の近くで会っており、バスの中ではない。イ：田中先生はバス停の方へ歩いて来たのであり、駅で待っていたのではない。エ：ケンはまだ塔を降りたくないと言っており、逆である）</p>
 
   <h2>全文和訳</h2>
-  <p>先週の土曜日、ミナは弟のケンと一緒に小さな町を訪れました。2人は丘の上にある古い城を見るためにそこへ行きました。駅に着くと、ケンは見上げてほほえみました。丘の上には、高い塔のある古い城が建っていました。駅の出口の近くでは、案内人が2人を待っていました。「ようこそ」と彼女は言いました。「城からは町全体が見えますよ。」</p>
-  <p>ミナとケンはまず丘のふもとのバス停まで歩きました。数分後、ミナは「バスが来たよ」と言いました。するとケンは、学校の先生である田中先生が2人の方へ歩いて来るのが見えました。「先生も来たよ」とケンは言いました。バスの中で、ケンは「塔に登りたいな」と言いました。「私も」とミナはほほえんで言いました。「でも、雨の中を歩きたくないな。」「僕もだよ」とケンは答え、2人とも笑いました。</p>
+  <p>先週の土曜日、ミナは弟のケンと一緒に小さな町を訪れました。2人は丘の上にある古い城を見るためにそこへ行きました。駅では、ケンは見上げてほほえみました。丘の上には、高い塔のある古い城が建っていました。駅の出口の近くでは、案内人が2人を待っていました。「ようこそ」と彼女は言いました。「城からは町全体が見えますよ。」</p>
+  <p>ミナとケンはまず丘のふもとのバス停まで歩きました。数分後、ミナは「バスが来たよ」と言いました。するとケンは、自分たちの先生である田中先生が2人の方へ歩いて来るのが見えました。「先生も来たよ」とケンは言いました。2人はバスに乗り、丘を上っていきました。途中で、ケンは「塔に登りたいな」と言いました。「私も」とミナはほほえんで言いました。</p>
+  <p>バスは城の門の前で止まりました。それから、2人は一緒に塔に登りました。塔の上からは、町全体が見えました。駅や川、家々の赤い屋根が見えました。「まだ降りたくないな」とケンは言いました。「私も」とミナは答えました。2人はもう少し長くそこにいて、眺めを楽しみました。</p>
 </div>
 
 </body>

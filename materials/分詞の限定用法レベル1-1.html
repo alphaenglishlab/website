@@ -53,7 +53,11 @@
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
   }
+  .gloss { display: flex; gap: 4mm; align-items: flex-start; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
     font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif;
@@ -82,11 +86,11 @@
 <p class="instruction">英文を読み、以下の設問に答えなさい。</p>
 
 <div class="passage">
-  <p>On Saturday morning, Mina went to a small book fair at her school library. Many students <span class="marker">①</span><u>carrying colorful bags</u> walked from table to table. On the first table, Mina found several books <span class="marker">②</span><u>written in simple English</u>. She opened one of them and read a short story about a <span class="marker">③</span><u>smiling</u> cat and a kind farmer.</p>
-  <p>Near the window, a teacher read picture books to <span class="marker">④</span><u>interested</u> children. Mina chose two books for her younger brother. After that, she joined a short quiz about the stories. She answered three questions and got a small card from the teacher. Mina put her books in her bag and went home at noon. She wanted to show them to her brother soon.</p>
+  <p>On Saturday morning, Mina went to a small book fair at her school library. <span class="marker">①</span><u>Many students carrying colorful bags walked from table to table.</u> <span class="marker">②</span><u>On the first table, Mina found several books written in simple English.</u> She opened one of them and read a short story about a <span class="marker">③</span><u>smiling</u> cat and a kind farmer.</p>
+  <p>Near the window, a teacher read picture books to <span class="marker">④</span><u>interested</u> children. Mina chose two books for her younger brother. After that, she took part in a short quiz about the story. She answered three questions and got a small card from the teacher. Mina put her books in her bag, left the library, and went home. She wanted to show them to her younger brother soon.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：book fair　本の即売会、ブックフェア／colorful　色とりどりの／several　いくつかの／picture book　絵本／quiz　クイズ／at noon　正午に／popular with ～　～に人気がある</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>book fair</b>　本の即売会</span><span class="g-item"><b>colorful</b>　色とりどりの</span><span class="g-item"><b>several</b>　いくつかの</span><span class="g-item"><b>picture book</b>　絵本</span><span class="g-item"><b>quiz</b>　クイズ</span><span class="g-item"><b>take part in</b>　～に参加する</span><span class="g-item"><b>popular with ～</b>　～に人気がある</span></div></div>
 
 <h2>設問</h2>
 
@@ -111,13 +115,21 @@
 </div>
 
 <div class="q">
-  <div class="qhead">Q4　次の2文を、分詞を使って1文に書き換えなさい。The girl で始めること。</div>
-  <p class="src">The girl is singing on the stage. She is my sister.</p>
-  <div class="aline"></div>
+  <div class="qhead">Q4　次の各組の語句を並び替えて、分詞が名詞を修飾する形の語句を作りなさい。答えは記号の順序で書きなさい。</div>
+  <p class="src">(1)「ほほえんでいる少女」　A：girl　B：smiling</p>
+  <div class="field-label">記号の順序</div>
+  <div class="sline"></div>
+  <p class="src">(2)「子供の歌を歌っている少女」　A：girl　B：singing　C：children's　D：songs</p>
+  <div class="field-label">記号の順序</div>
+  <div class="sline"></div>
 </div>
 
 <div class="q">
-  <div class="qhead">Q5　次の文には誤りが1つある。誤りの部分を正しい形に直し、文全体を書きなさい。</div>
+  <div class="qhead">Q5　次の各問いに答えなさい。</div>
+  <p class="src">(1) 次の2文を、分詞を使って1文に書き換えなさい。The girl で始めること。</p>
+  <p class="src">The girl is singing on the stage. She is my sister.</p>
+  <div class="aline"></div>
+  <p class="src">(2) 次の文には誤りが1つある。誤りの部分を正しい形に直し、文全体を書きなさい。</p>
   <p class="src">The book writing in simple English is popular with young students.</p>
   <div class="aline"></div>
 </div>
@@ -125,10 +137,10 @@
 <div class="q">
   <div class="qhead">Q6　本文の内容に合うものを、次のア〜エから1つ選びなさい。</div>
   <div class="choices">
-    ア　Mina bought two books for herself at the book fair.<br>
+    ア　Mina chose two books for herself at the book fair.<br>
     イ　A teacher read picture books to children near the window.<br>
-    ウ　Mina got a small card before she joined the quiz.<br>
-    エ　Mina went home in the evening with her brother.
+    ウ　Mina got a small card before she took part in the quiz.<br>
+    エ　Mina went home with her brother.
   </div>
   <div>答え<span class="symbol-box"></span></div>
 </div>
@@ -140,16 +152,16 @@
 
 <div class="answers">
   <h2>解答</h2>
-  <p><b>Q1</b>　和訳：色とりどりのバッグを持っている（多くの生徒）</p>
-  <p><b>Q2</b>　和訳：やさしい英語で書かれた（本）</p>
-  <p><b>Q3</b>　③ 能動（猫がほほえんでいる）／④ 受動（子供たちが興味を持たされている側）</p>
-  <p><b>Q4</b>　The girl singing on the stage is my sister.</p>
-  <p><b>Q5</b>　The book written in simple English is popular with young students.（本は「書かれる」側なので、現在分詞 writing ではなく過去分詞 written を使う）</p>
+  <p><b>Q1</b>　和訳：色とりどりのバッグを持った多くの生徒が、テーブルからテーブルへと歩き回りました。（下線部は1文全体。述語動詞は walked で、carrying colorful bags は students を後ろから修飾する分詞句）</p>
+  <p><b>Q2</b>　和訳：最初のテーブルで、ミナはやさしい英語で書かれた本を何冊か見つけました。（下線部は1文全体。述語動詞は found で、written in simple English は books を後ろから修飾する分詞句）</p>
+  <p><b>Q3</b>　③ 能動（猫がほほえんでいる）／④ 受動（子供たちは興味を持っている側で、interested は過去分詞の形）</p>
+  <p><b>Q4</b>　(1) B→A（分詞1語だけのときは名詞の前に置く）　(2) A→B→C→D（分詞が children's songs という目的語を伴って句になるときは名詞の後ろに置く）</p>
+  <p><b>Q5</b>　(1) The girl singing on the stage is my sister.（The girl on the stage singing is my sister. も文法的に成立するので、正解として扱う）　(2) The book written in simple English is popular with young students.（本は「書かれる」側なので、現在分詞 writing ではなく過去分詞 written を使う）</p>
   <p><b>Q6</b>　答え：イ</p>
 
   <h2>全文和訳</h2>
   <p>土曜日の朝、ミナは学校の図書室の小さなブックフェアに行きました。色とりどりのバッグを持った多くの生徒が、テーブルからテーブルへと歩き回りました。最初のテーブルで、ミナはやさしい英語で書かれた本を何冊か見つけました。彼女はそのうちの1冊を開き、ほほえむ猫と親切な農家の人についての短い物語を読みました。</p>
-  <p>窓の近くでは、1人の先生が、興味を持った子供たちに絵本を読んでいました。ミナは弟のために2冊の本を選びました。その後、彼女は物語についての短いクイズに参加しました。彼女は3つの質問に答え、先生から小さなカードをもらいました。ミナは本をバッグに入れ、正午に帰宅しました。彼女はすぐにそれらを弟に見せたいと思いました。</p>
+  <p>窓の近くでは、1人の先生が、興味を持った子供たちに絵本を読んでいました。ミナは弟のために2冊の本を選びました。その後、彼女はその物語についての短いクイズに参加しました。彼女は3つの質問に答え、先生から小さなカードをもらいました。ミナは本をバッグに入れ、図書室を出て、家に帰りました。彼女はすぐにそれらを弟に見せたいと思いました。</p>
 </div>
 
 </body>
