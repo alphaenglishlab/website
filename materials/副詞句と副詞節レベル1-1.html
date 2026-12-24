@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p><span class="marker">④</span><u>Because Ken had his library card in his pocket</u>, he could borrow a new book at once. He chose an interesting book about animals in Africa. Though the book was thick, he decided to finish it in a week. If he finishes it early, he will write a short report about it for his English class.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：entrance　入り口／at once　すぐに／thick　厚い</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>entrance</b>　入り口</span><span class="g-item"><b>at once</b>　すぐに</span><span class="g-item"><b>thick</b>　厚い</span></div></div>
 
 <h2>設問</h2>
 

@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -87,7 +91,7 @@
 
 <div class="gloss"><b>形容詞的用法の3つの型</b>：名詞修飾型＝直前の名詞を修飾する（例：a book to read）／序数型＝序数などの後で名詞を説明する（例：the first man to climb the mountain）／同格型＝名詞と同格に、その内容を説明する（例：a plan to travel）</div>
 
-<div class="gloss"><b>語注</b>：festival　文化祭／a few days away　あと数日／realize　〜に気づく／success　成功／divide　〜を分担する／among　〜の間で</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>festival</b>　文化祭</span><span class="g-item"><b>a few days away</b>　あと数日</span><span class="g-item"><b>realize</b>　〜に気づく</span><span class="g-item"><b>success</b>　成功</span><span class="g-item"><b>divide</b>　〜を分担する</span><span class="g-item"><b>among</b>　〜の間で</span></div></div>
 
 <div class="choices">
   ア　I have some books to return to the library.<br>

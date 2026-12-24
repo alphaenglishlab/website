@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>Next, the two children watched an exciting film about space, and Ren felt excited from start to finish. They looked for the moon room, but <span class="marker">③</span><u>the map by the stairs was confusing</u>, and Ren looked confused. A kind guide showed them the way. The walk to the top floor was tiring, and Ren was tired when they arrived. Still, <span class="marker">④</span><u>he was satisfied with the whole visit</u> and said he wanted to come again.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：entrance hall　入口のホール／guide　案内係／from start to finish　最初から最後まで／top floor　最上階</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>entrance hall</b>　入口のホール</span><span class="g-item"><b>guide</b>　案内係</span><span class="g-item"><b>from start to finish</b>　最初から最後まで</span><span class="g-item"><b>top floor</b>　最上階</span></div></div>
 
 <h2>設問</h2>
 

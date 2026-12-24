@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>Today, a school group visited the shop in the morning. The shop sold <span class="marker">④</span><u>twice as many rolls as on a usual Sunday</u>. Yui tried to work as quickly as possible during the busy hours. At lunchtime, the two sisters took a short break. Hana drank as much tea as Yui. The short rest made Yui ready for the afternoon work.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：bakery　パン屋／roll　ロールパン／customer　お客さん／usual　普段の／take a break　休憩する／lunchtime　昼食時</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>bakery</b>　パン屋</span><span class="g-item"><b>roll</b>　ロールパン</span><span class="g-item"><b>customer</b>　お客さん</span><span class="g-item"><b>usual</b>　普段の</span><span class="g-item"><b>take a break</b>　休憩する</span><span class="g-item"><b>lunchtime</b>　昼食時</span></div></div>
 
 <h2>設問</h2>
 

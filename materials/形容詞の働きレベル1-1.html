@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -86,7 +90,7 @@
   <p>In the afternoon, an old friend of her mother visited them. She brought a beautiful picture book for Yui as a gift. Yui opened the book at once and <span class="marker">④</span><u>soon became quiet</u>. The stories in the book sounded interesting to her. She read the book until dinner and felt very happy.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：stove　コンロ／at once　すぐに／guest　客</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>stove</b>　コンロ</span><span class="g-item"><b>at once</b>　すぐに</span><span class="g-item"><b>guest</b>　客</span></div></div>
 
 <h2>設問</h2>
 

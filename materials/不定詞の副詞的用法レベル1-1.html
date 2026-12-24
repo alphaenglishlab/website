@@ -52,7 +52,11 @@
     font-size: 9.5pt; line-height: 1.6;
     background: #f4f6fa; border: 0.6pt solid #c9d2e0;
     padding: 2.5mm 3.5mm; margin-bottom: 4mm;
+    display: flex; gap: 4mm; align-items: flex-start;
   }
+  .gloss .g-label { flex: none; }
+  .gloss .g-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 4mm; }
+  .gloss .g-item { white-space: nowrap; }
   .gloss b { font-family: "Liberation Sans", "Noto Sans CJK JP", sans-serif; }
   .q { break-inside: avoid; margin-bottom: 4.5mm; }
   .q .qhead {
@@ -85,7 +89,7 @@
   <p><span class="marker">①</span><u>Tom studied hard every day to prepare for an important English test.</u> <span class="marker">②</span><u>He was happy to see some familiar questions when the test began.</u> <span class="marker">③</span><u>However, he went through one section too quickly and made several careless mistakes, only to feel disappointed.</u> <span class="marker">④</span><u>He must have been nervous to finish that section so quickly,</u> because he is usually very careful. <span class="marker">⑤</span><u>The last section was easy to complete</u>, and he stayed calm.</p>
 </div>
 
-<div class="gloss"><b>語注</b>：familiar　見覚えのある／よく知っている／go through ～　〜を解き進める／section　セクション／careless　不注意な／disappointed　がっかりした／must have been ～　〜していたに違いない／nervous　緊張して</div>
+<div class="gloss"><span class="g-label"><b>語注</b>：</span><div class="g-grid"><span class="g-item"><b>familiar</b>　見覚えのある&#xFF0F;よく知っている</span><span class="g-item"><b>go through ～</b>　〜を解き進める</span><span class="g-item"><b>section</b>　セクション</span><span class="g-item"><b>careless</b>　不注意な</span><span class="g-item"><b>disappointed</b>　がっかりした</span><span class="g-item"><b>must have been ～</b>　〜していたに違いない</span><span class="g-item"><b>nervous</b>　緊張して</span></div></div>
 
 <div class="choices">
   ア　This problem is difficult to solve.<br>
