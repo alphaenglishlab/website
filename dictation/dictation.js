@@ -76,7 +76,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  const items = window.AlphaDictation || [];
+  const items = (window.AlphaDictation || []).filter(item => item.id !== 'pre1-p2-01'); // withdrawn; keep prior history/data intact
   const audio = $('audio'), answer = $('answer');
   const storeKey = 'alpha-eiken-dictation-private-p3-preview-v1';
   let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false;
