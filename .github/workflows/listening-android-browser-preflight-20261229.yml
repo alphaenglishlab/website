@@ -1,0 +1,42 @@
+name: Android emulator browser preflight (branch only)
+on:
+  push:
+    branches: ["listening/android-browser-preflight-20261229"]
+    paths: [".github/workflows/listening-android-browser-preflight-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  android:
+    if: github.ref == 'refs/heads/listening/android-browser-preflight-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Official Android SDK emulator preflight
+        shell: bash
+        run: |
+          set -eu
+          echo "Official SDK and hardware acceleration status"
+          sdkmanager --version
+          adb version
+          if [ ! -c /dev/kvm ]; then echo "KVM unavailable"; exit 1; fi
+          ls -l /dev/kvm
+          "${ANDROID_HOME}/emulator/emulator" -accel-check
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/alpha-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdkmanager --install "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name alpha-api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_7"
+          "${ANDROID_HOME}/emulator/emulator" -avd alpha-api35 -no-window -no-snapshot-save -no-audio -no-boot-anim -gpu swiftshader -no-snapshot-load > "$RUNNER_TEMP/alpha-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell getprop ro.build.version.release
+          adb shell getprop ro.product.model
+          adb shell pm list packages | grep -E 'chrome|webview'
+          adb shell dumpsys package com.android.chrome | grep -m1 versionName || true
+          adb shell dumpsys webviewupdate | head -25
+          echo "PASS Android boot; Chrome package availability above; no personal data or sign-in"
