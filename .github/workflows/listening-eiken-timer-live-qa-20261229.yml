@@ -1,0 +1,93 @@
+name: Published Eiken timer browser QA
+on:
+  push:
+    branches: ["listening/eiken-timer-live-qa-20261229"]
+    paths: [".github/workflows/listening-eiken-timer-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/eiken-timer-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            eiken-practice
+      - run: |
+          set -eu
+          test "$(git hash-object eiken-practice/grade2/part1/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade2/part2/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade3/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade4/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/pre2/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          python -m venv "$RUNNER_TEMP/timer-qa"
+          "$RUNNER_TEMP/timer-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/timer-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          base="https://alphaenglishlab.github.io/website"
+          import hashlib,urllib.request,time,concurrent.futures
+          expected={"eiken-practice/grade2/part1/practice.js?v=completed-timer-20261229":"bd81323c8d95ed2b64a8b493c41814329c524b89","eiken-practice/grade2/part2/practice.js?v=completed-timer-20261229":"bd81323c8d95ed2b64a8b493c41814329c524b89","eiken-practice/grade3/part3/practice.js?v=completed-timer-20261229":"bd81323c8d95ed2b64a8b493c41814329c524b89","eiken-practice/grade4/part3/practice.js?v=completed-timer-20261229":"bd81323c8d95ed2b64a8b493c41814329c524b89","eiken-practice/pre2/part3/practice.js?v=completed-timer-20261229":"bd81323c8d95ed2b64a8b493c41814329c524b89","eiken-practice/grade2/part1/index.html":"725fb6fe639ecff31bf4a09af5852f73fef19e84","eiken-practice/grade2/part1/q02.html":"8e62fe221a12349b2110b4235aaa1c9f9e487091","eiken-practice/grade2/part1/q03.html":"b23b24aa34a7e80701c247625bfa15981f7d97f2","eiken-practice/grade2/part1/q04.html":"2cc0430cb3041525be65a591e6aec67caac2f657","eiken-practice/grade2/part2/index.html":"f816cca25070173d2abdf3bd761b8ad31fe1e853","eiken-practice/grade2/part2/q02.html":"c2414bcaf609aa47c5d275ebb8ee1f0c558e29fc","eiken-practice/grade2/part2/q03.html":"5ab620ebf635c034f2cca6f4f1ad0158ae61f0c6","eiken-practice/grade2/part2/q04.html":"d94e55ca57cc4bd7528ab88815fffdc28c45b0fd","eiken-practice/grade3/part3/index.html":"4bae0e6a6cc07eecf949e88e39763abb422ed62f","eiken-practice/grade4/part3/index.html":"ef91879107da4b88214c02313c82b9658c98fb61","eiken-practice/pre2/part3/index.html":"8a7234ba3467d7a02d20d40da1d958c5c4471541","eiken-practice/pre2/part3/q02.html":"b3bd54a0a50122f0cebc3a808cf68be66e0f123e","eiken-practice/pre2/part3/q03.html":"d49789f98c83e0b0a25f314454fbb27eb74bcfe3","eiken-practice/pre2/part3/q04.html":"f9af6e8e5fce1b95c1ada7bda2fbb361ed9eacde"}
+          def same(pair):
+              path,sha=pair
+              try:
+                  data=urllib.request.urlopen(urllib.request.Request(base+"/"+path,headers={"Cache-Control":"no-cache"}),timeout=15).read()
+                  return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==sha
+              except Exception:
+                  return False
+          deadline=time.monotonic()+180
+          while True:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                  flags=list(pool.map(same,expected.items()))
+              if all(flags): break
+              if time.monotonic()>deadline: raise RuntimeError("Published hash mismatch")
+              time.sleep(10)
+          print("PASS live 19 timer source hashes",flush=True)
+          paths=["eiken-practice/grade2/part1/index.html","eiken-practice/grade2/part1/q02.html","eiken-practice/grade2/part1/q03.html","eiken-practice/grade2/part1/q04.html","eiken-practice/grade2/part2/index.html","eiken-practice/grade2/part2/q02.html","eiken-practice/grade2/part2/q03.html","eiken-practice/grade2/part2/q04.html","eiken-practice/grade3/part3/index.html","eiken-practice/grade4/part3/index.html","eiken-practice/pre2/part3/index.html","eiken-practice/pre2/part3/q02.html","eiken-practice/pre2/part3/q03.html","eiken-practice/pre2/part3/q04.html"]
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+                  print("Chrome",browser.version,flush=True)
+                  sem=asyncio.Semaphore(5)
+                  async def item(path,i,auto=False):
+                      async with sem:
+                          ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                          await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                          page=await ctx.new_page()
+                          try:
+                              async with page.expect_response(lambda r:"practice.js?v=completed-timer-20261229" in r.url and r.ok):
+                                  await page.goto(base+"/"+path)
+                              await expect(page.locator("#time")).to_be_hidden()
+                              await expect(page.locator("#check")).to_be_disabled()
+                              await page.locator("#start").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              key=await page.locator("#quiz").get_attribute("data-key")
+                              selected=key if i%2==0 else str((int(key)+1)%4)
+                              if not auto:
+                                  await page.locator("input[name=ans][value='"+selected+"']").check()
+                              await page.wait_for_function("document.querySelector('#audio').ended",timeout=150000)
+                              await expect(page.locator("#time")).to_be_visible()
+                              await expect(page.locator("#check")).to_be_enabled()
+                              if not auto:
+                                  assert int(await page.locator("#seconds").inner_text())>0
+                                  await page.locator("#check").tap()
+                              await expect(page.locator("#review")).to_be_visible(timeout=25000)
+                              await expect(page.locator("#time")).to_be_hidden()
+                              await expect(page.locator("#check")).to_be_disabled()
+                              if auto:
+                                  await expect(page.locator("#result")).to_contain_text("未解答")
+                                  await expect(page.locator("#status")).to_contain_text("解答時間が終わりました")
+                              else:
+                                  await expect(page.locator("#result")).to_have_text("正解です。" if selected==key else "不正解です。正解："+str(int(key)+1))
+                                  await expect(page.locator("#status")).to_contain_text("確定")
+                              print("PASS final timer hidden and score preserved",path,"auto blank" if auto else "manual",flush=True)
+                          finally:
+                              await ctx.close()
+                  await asyncio.gather(*[item(path,i) for i,path in enumerate(paths)],item(paths[0],0,True))
+                  await browser.close()
+          asyncio.run(run())
+          PY
