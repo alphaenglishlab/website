@@ -1,4 +1,4 @@
-name: TOEIC P2 dictation candidate Chrome
+name: TOEIC P2 dictation live Chrome
 on:
   push:
     branches: [listening/toeic-p2-dictation-grade-state-qa-20261230]
@@ -19,12 +19,11 @@ jobs:
       - name: Actual Chrome candidate and baseline
         run: |
           python -m pip install playwright==1.62.0
-          python -m http.server 8765 --bind 127.0.0.1 >/tmp/qa-http.log 2>&1 &
           python - <<'PY'
-          import asyncio, json, pathlib, subprocess, hashlib
+          import asyncio, json, pathlib, subprocess, hashlib, urllib.request, time
           from playwright.async_api import async_playwright, expect
           P='toeic/dictation/part2/'
-          BASE='http://127.0.0.1:8765/'+P
+          BASE='https://alphaenglishlab.github.io/website/'+P
           OLD='3d52a0968026b6597dc2c31cd85f718cf6d609b5'
           def git(*a): return subprocess.check_output(['git',*a])
           for path in [P+'dictation.js']+[P+f'no{i:02}.html' for i in range(7,13)]:
@@ -35,6 +34,17 @@ jobs:
               for suffix in [f'keys{i}.js',f'pair-{i:02}.wav']:
                   q=P+suffix
                   assert pathlib.Path(q).read_bytes()==git('show',OLD+':'+q)
+          for attempt in range(30):
+              try:
+                  for path in [P+'dictation.js']+[P+f'no{i:02}.html' for i in range(7,13)]:
+                      data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+path+'?verify=graded-state-20261230-'+str(attempt),timeout=15).read()
+                      assert data==pathlib.Path(path).read_bytes(),path
+                  print('PASS all seven served bytes equal checked candidate',flush=True)
+                  break
+              except Exception as e:
+                  print('Waiting for deployment',repr(e),flush=True)
+                  time.sleep(5)
+          else: raise RuntimeError('Deployment not ready')
           OLDJS=git('show',OLD+':'+P+'dictation.js').decode()
           def key(i): return f'alpha-toeic-p2-dictation:v1:{i}'
           def url(i): return BASE+f'no{i:02}.html'
