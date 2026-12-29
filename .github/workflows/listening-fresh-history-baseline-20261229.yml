@@ -1,0 +1,75 @@
+name: Fresh history return baseline for graded exams
+on:
+  push:
+    branches: ["listening/fresh-history-baseline-20261229"]
+    paths: [".github/workflows/listening-fresh-history-baseline-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/fresh-history-baseline-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            toeic
+            eiken-practice
+            common-test
+      - run: |
+          set -eu
+          python -m venv "$RUNNER_TEMP/fresh-qa"
+          "$RUNNER_TEMP/fresh-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/fresh-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/fresh-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          BASE="http://127.0.0.1:8765"
+          routes=[
+           ("toeic/part2/no10.html","no11.html","#play","input[name=pick]","#grade","#score"),
+           ("eiken-practice/grade2/part1/q02.html","q03.html","#start","input[name=ans]","#check","#result"),
+           ("common-test/q1a/q1.html","q2.html","#play","input[name=pick]","#grade","#score"),
+          ]
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  print("Chrome",browser.version,flush=True)
+                  async def item(route):
+                      path,nxt,play,radio,grade,score=route
+                      ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                      await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                      await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                      page=await ctx.new_page()
+                      try:
+                          await page.goto(BASE+"/"+path)
+                          await page.locator(play).tap()
+                          await page.wait_for_function("!document.querySelector('audio[data-listening-controls]').paused")
+                          await page.locator(radio).first.check()
+                          await page.wait_for_function("document.querySelector('audio[data-listening-controls]').ended",timeout=90000)
+                          await expect(page.locator(grade)).to_be_enabled()
+                          await page.locator(grade).tap()
+                          await expect(page.locator("#review")).to_be_visible()
+                          value=await page.locator(score).inner_text()
+                          await page.locator(f'a[href="{nxt}"]').last.tap()
+                          await page.wait_for_url("**/"+nxt)
+                          await page.go_back(wait_until="domcontentloaded")
+                          await page.wait_for_timeout(500)
+                          nav=await page.evaluate("performance.getEntriesByType('navigation')[0].type")
+                          shows=await page.evaluate("window.__historyShows")
+                          assert nav=="back_forward" and True not in shows
+                          now=await page.locator(score).inner_text()
+                          hidden=await page.locator("#review").is_hidden()
+                          print("FRESH HISTORY",path,"navigation",nav,"pageshow",shows,"prior score",value,"restored",now,"review hidden",hidden,flush=True)
+                          assert hidden and now!=value
+                          assert await page.locator("audio[data-listening-controls]").evaluate("a=>a.paused")
+                      finally:
+                          await ctx.close()
+                  await asyncio.gather(*(item(route) for route in routes))
+                  await browser.close()
+          asyncio.run(run())
+          PY
