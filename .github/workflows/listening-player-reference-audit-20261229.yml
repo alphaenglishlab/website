@@ -1,0 +1,27 @@
+name: Listening player reference inventory (branch only)
+on:
+  push:
+    branches: ["listening/player-reference-audit-20261229"]
+    paths: [".github/workflows/listening-player-reference-audit-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/listening/player-reference-audit-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            common-test
+            dictation
+            eiken-practice
+            toeic
+      - run: |
+          set -eu
+          git rev-parse HEAD
+          git grep -n -F 'listening-controls.js' HEAD -- '*.html' '*.js' '*.md' || true
+          git ls-tree -r --name-only HEAD | grep 'listening-controls\.js$'
