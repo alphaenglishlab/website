@@ -1,0 +1,75 @@
+name: Listening browser QA (branch only)
+on:
+  push:
+    branches: ["listening/browser-qa-test-20261229"]
+    paths: [".github/workflows/listening-browser-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/browser-qa-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+          sparse-checkout-cone-mode: true
+      - name: Run isolated browser regression
+        shell: bash
+        run: |
+          set -eu
+          google-chrome --version
+          git rev-parse HEAD
+          git hash-object dictation/dictation.js
+          test "$(git hash-object dictation/dictation.js)" = "0cd54842d2566e5b90932acee042a1ffc0c685ae"
+          python -m venv "$RUNNER_TEMP/listening-qa"
+          "$RUNNER_TEMP/listening-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/listening-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/listening-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import re
+          BASE = "http://127.0.0.1:8765"
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome:",browser.version)
+              for width in (360,1280):
+                  ctx=browser.new_context(viewport={"width":width,"height":900})
+                  # Testing public courseware locally: no analytics or external requests.
+                  ctx.route("**/*", lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+"/dictation/practice.html?grade=2")
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  expect(page.locator("#blank-1")).to_be_empty()
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：0%")
+                  expect(page.locator("#notice")).to_be_empty()
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("1回")
+                  ans=["few people who worked full time could attend","asked the current students about their schedules","instead of replacing the original program"]
+                  for i,v in enumerate(ans,1): page.locator(f"#blank-{i}").fill(v)
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.get_by_role("button",name="第1部・第4問").click()
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  for i,v in enumerate(ans,1): expect(page.locator(f"#blank-{i}")).to_have_value(v)
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.locator("#blank-2").fill("asked the current students about their plans")
+                  expect(page.locator("#score")).to_contain_text("もう一度採点")
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：95%")
+                  expect(page.locator("#record")).to_contain_text("3回")
+                  expect(page.locator("#record")).to_contain_text("100%")
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+                  print(f"PASS {width}px: blank, translation, grading, selection round trip, editing, best score, layout")
+                  ctx.close()
+              browser.close()
+          PY
