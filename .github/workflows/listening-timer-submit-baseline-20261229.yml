@@ -1,0 +1,71 @@
+name: Timer and submit baseline reproduction
+on:
+  push:
+    branches: ["listening/timer-submit-baseline-20261229"]
+    paths: [".github/workflows/listening-timer-submit-baseline-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/timer-submit-baseline-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            eiken-practice
+            toeic
+      - run: |
+          set -eu
+          test "$(git hash-object eiken-practice/grade2/part1/practice.js)" = "92a9f4514fe85635c2194fc44da7db5166bb00e9"
+          test "$(git hash-object toeic/part4/second/stage.js)" = "59e317ffd48d9f3cebb693ab528977e25f5a86cf"
+          python -m venv "$RUNNER_TEMP/timer-qa"
+          "$RUNNER_TEMP/timer-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/timer-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/timer-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          base="http://127.0.0.1:8765"
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome",browser.version)
+              ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+              page=ctx.new_page()
+              page.goto(base+"/eiken-practice/grade2/part1/q02.html")
+              page.locator("#start").tap()
+              page.wait_for_function("!document.querySelector('#audio').paused")
+              page.locator("input[name=ans]").first.check()
+              page.wait_for_function("document.querySelector('#audio').ended",timeout=110000)
+              expect(page.locator("#check")).to_be_enabled()
+              expect(page.locator("#time")).to_be_visible()
+              assert int(page.locator("#seconds").inner_text())>0
+              page.locator("#check").tap()
+              expect(page.locator("#review")).to_be_visible()
+              expect(page.locator("#check")).to_be_disabled()
+              expect(page.locator("#time")).to_be_visible()
+              print("REPRO stale Eiken completed timer",page.locator("#seconds").inner_text(),page.locator("#status").inner_text(),flush=True)
+              ctx.close()
+              ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+              page=ctx.new_page()
+              page.goto(base+"/toeic/part4/second/index.html")
+              grade=page.get_by_role("button",name="採点する")
+              expect(grade).to_be_enabled()
+              grade.tap()
+              expect(page.locator("form [role=status]")).to_contain_text("放送が終わってから")
+              expect(page.locator("#review")).to_be_hidden()
+              page.locator("#broadcast").tap()
+              page.wait_for_function("!document.querySelector('#audio').paused")
+              expect(grade).to_be_enabled()
+              grade.tap()
+              expect(page.locator("form [role=status]")).to_contain_text("放送が終わってから")
+              expect(page.locator("#review")).to_be_hidden()
+              print("REPRO active premature submit control before/during broadcast (existing guard prevents scoring)",flush=True)
+              ctx.close()
+              browser.close()
+          PY
