@@ -15,7 +15,7 @@ function finish(auto){
  if(phase!=='answering')return;
  const selected=marked;
  for(const input of form.querySelectorAll('input[name=ans]'))input.checked=input.value===selected;
- phase='complete';clearInterval(timer);$('choices').disabled=true;check.disabled=true;
+ phase='complete';clearInterval(timer);$('time').hidden=true;$('choices').disabled=true;check.disabled=true;
  status.textContent=auto?'解答時間が終わりました。':'解答を確定しました。';
  result.textContent=selected===null?'未解答です。正解：'+(Number(key)+1):selected===key?'正解です。':'不正解です。正解：'+(Number(key)+1);
  const review=$('review');if(review)review.hidden=false;
