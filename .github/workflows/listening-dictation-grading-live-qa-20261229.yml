@@ -1,0 +1,130 @@
+name: Published dictation grading browser QA
+on:
+  push:
+    branches: ["listening/dictation-grading-live-qa-20261229"]
+    paths: [".github/workflows/listening-dictation-grading-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/dictation-grading-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+            toeic
+            common-test
+            eiken-practice
+          sparse-checkout-cone-mode: true
+      - name: Run isolated browser regression
+        shell: bash
+        run: |
+          set -eu
+          google-chrome --version
+          git rev-parse HEAD
+          git hash-object dictation/dictation.js
+          test "$(git hash-object dictation/dictation.js)" = "0cd54842d2566e5b90932acee042a1ffc0c685ae"
+          test "$(git hash-object assets/listening-controls.js)" = "e876ad77ad13bd2a1a3f5bb673e27c06e0a0869a"
+          test "$(git hash-object common-test/q1a/listening-controls.js)" = "0514cad4c5c602e2ad97065e6837c816bc8e3013"
+          test "$(git hash-object dictation/practice.html)" = "68c8b69fb4ccda942f5140ad9a54dafe2ae5691a"
+          git ls-files '*.html' | xargs -r grep -lE 'src="[^"]*(dictation\.js|listening-controls\.js)(\?|")' > "$RUNNER_TEMP/listening-entrypoints.txt" || true
+          echo "Listening control entrypoints (sparse checkout):"
+          cat "$RUNNER_TEMP/listening-entrypoints.txt"
+          python -m venv "$RUNNER_TEMP/listening-qa"
+          "$RUNNER_TEMP/listening-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/listening-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import re
+          BASE = "https://alphaenglishlab.github.io/website"
+          import hashlib, urllib.request, time
+          def blob(data): return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+          deadline=time.monotonic()+180
+          while True:
+              try:
+                  headers={"Cache-Control":"no-cache"}
+                  js=urllib.request.urlopen(urllib.request.Request(BASE+"/dictation/dictation.js?v=grading-state-20261229",headers=headers),timeout=15).read()
+                  html=urllib.request.urlopen(urllib.request.Request(BASE+"/dictation/practice.html",headers=headers),timeout=15).read()
+                  if blob(js)=="0cd54842d2566e5b90932acee042a1ffc0c685ae" and blob(html)=="68c8b69fb4ccda942f5140ad9a54dafe2ae5691a": break
+              except Exception as exc:
+                  print("Waiting for published version",type(exc).__name__,flush=True)
+              if time.monotonic()>deadline: raise RuntimeError("Expected deployed blobs not served yet")
+              time.sleep(10)
+          print("PASS live exact published JS and HTML hashes",flush=True)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome:",browser.version)
+              for width in (360,1280):
+                  ctx=browser.new_context(**({**p.devices["Pixel 7"], "viewport":{"width":width,"height":900}} if width==360 else {"viewport":{"width":width,"height":900}}))
+                  # Testing only the owner's published courseware, external analytics blocked.
+                  ctx.route("**/*", lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+"/dictation/practice.html?grade=2")
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  expect(page.locator("#blank-1")).to_be_empty()
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：0%")
+                  expect(page.locator("#notice")).to_be_empty()
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("1回")
+                  ans=["few people who worked full time could attend","asked the current students about their schedules","instead of replacing the original program"]
+                  for i,v in enumerate(ans,1): page.locator(f"#blank-{i}").fill(v)
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.get_by_role("button",name="第1部・第4問").click()
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  for i,v in enumerate(ans,1): expect(page.locator(f"#blank-{i}")).to_have_value(v)
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.locator("#blank-2").fill("asked the current students about their plans")
+                  expect(page.locator("#score")).to_contain_text("もう一度採点")
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：95%")
+                  expect(page.locator("#record")).to_contain_text("3回")
+                  expect(page.locator("#record")).to_contain_text("100%")
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+                  print(f"PASS {width}px: blank, translation, grading, selection round trip, editing, best score, layout")
+                  ctx.close()
+
+              # All currently published dictation items, each in a fresh browser context.
+              for level, count in (("3",4),("pre2",1),("2",3)):
+                  ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+"/dictation/practice.html?grade="+level)
+                  assert page.evaluate("navigator.maxTouchPoints > 0 && /Android/.test(navigator.userAgent)")
+                  assert page.locator('script[src="dictation.js?v=grading-state-20261229"]').count()==1
+                  picker=page.locator("#question-picker button")
+                  expect(picker).to_have_count(count)
+                  # Public answer data is the same source used by the actual grader.
+                  items=page.evaluate("window.AlphaDictation.filter(x=>x.level==="+repr(level)+" && x.id!=='pre1-p2-01')")
+                  assert len(items)==count
+                  for i,item in enumerate(items):
+                      picker.nth(i).tap()
+                      fields=page.locator("#cloze-passage input")
+                      expected=[item["text"][b["start"]:b["end"]] for b in item["blanks"]]
+                      expect(fields).to_have_count(len(expected))
+                      page.locator("#grade").tap()
+                      expect(page.locator("#score")).to_have_text("一致度：0%")
+                      expect(page.locator("#translation")).to_be_visible()
+                      for n,ans in enumerate(expected): fields.nth(n).fill(ans)
+                      page.locator("#grade").tap()
+                      expect(page.locator("#score")).to_have_text("一致度：100%")
+                      if count>1:
+                          picker.nth((i+1)%count).tap()
+                          picker.nth(i).tap()
+                          for n,ans in enumerate(expected): expect(fields.nth(n)).to_have_value(ans)
+                          expect(page.locator("#score")).to_have_text("一致度：100%")
+                          expect(page.locator("#translation")).to_be_visible()
+                          expect(page.locator("#record")).to_contain_text("2回")
+                      assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+                      print("PASS touch-emulated dictation",item["id"])
+                  ctx.close()
+              browser.close()
+          PY
