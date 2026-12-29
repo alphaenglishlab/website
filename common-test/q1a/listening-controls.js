@@ -170,6 +170,7 @@
     let mixer, resumeJob, pending = null, serial = 0, delay, fallbackFade, prepTimer;
     let departure, parked = false, parkDone, lifecycle = 0;
     let pauseDone = null, quietUntil = 0, releaseTimer;
+    let pauseSource = null, pauseRate = null;
     let nativeBase = null, nativeCanFade, resetOnResume = false;
     const running = () => !audio.paused && !audio.ended;
     const sourceKey = () => audio.currentSrc || audio.getAttribute('src') || audio.querySelector('source')?.src;
@@ -372,12 +373,19 @@
       prepTimer = setTimeout(finish, limit);
       prep.then(finish);
     }
-    function cancelPending() {
+    const pauseSourceKey = () => JSON.stringify([sourceKey(), audio.getAttribute('src'), audio.querySelector('source')?.src]);
+    function cancelPending(event) {
       if (departure || parked) return;
       const finish = pauseDone;
       pauseDone = null;
       cancelTimers();
       pending = null;
+      const deferredRate = pauseRate;
+      const sameSource = pauseSource === pauseSourceKey();
+      pauseRate = pauseSource = null;
+      if (event?.type === 'pause' && audio.paused && !audio.error && sameSource && deferredRate !== null) {
+        applyRate(deferredRate);
+      }
       restoreOutput();
       // A pause or source replacement must never leave controls showing a
       // requested rate that was not actually applied.
@@ -391,7 +399,13 @@
       try { audio.playbackRate = value; } catch {}
     }
     function request(position, speed, debounce = 0, manualSeek = false) {
-      if (departure || parked || pauseDone) return; // A user stop/pause takes priority over any trailing drag.
+      if (departure || parked) return;
+      if (pauseDone) {
+        // Stop retains authority over trailing seeks. A newer explicit speed
+        // choice is independent: hold it until this same source is paused.
+        if (position === null && Number.isFinite(speed) && speed > 0 && pauseSource === pauseSourceKey()) pauseRate = speed;
+        return;
+      }
       if (position !== null && (!loaded() || !Number.isFinite(position))) return;
       const target = position === null ? null : Math.min(Math.max(0, position), Math.max(0, audio.duration - 0.15));
       if (manualSeek && target !== null && loopWindow && (target < loopWindow[0] || target >= loopWindow[1])) {
@@ -475,6 +489,8 @@
       const current = serial;
       pending = null;
       pauseDone = done;
+      pauseSource = pauseSourceKey();
+      pauseRate = null;
       const prep = prepareMixer();
       const finish = () => {
         if (current !== serial) return;
@@ -483,7 +499,7 @@
         // has drained already queued media; don't unmute that outgoing tail.
         quietUntil = performance.now() + 72;
         audio.pause();
-        cancelPending();
+        cancelPending({type: 'pause'});
         done();
       };
       const start = () => {
@@ -522,6 +538,7 @@
       pending = null;
       if (pauseDone) parkDone = pauseDone;
       pauseDone = null;
+      pauseRate = pauseSource = null;
       rate.value = String(audio.playbackRate);
       update();
     }
@@ -553,6 +570,18 @@
       if (!audio.paused) audio.pause();
     });
     window.addEventListener('pageshow', () => {
+      // A reconstructed history entry may get its range value restored by the
+      // browser independently of this new player's selected gain. Keep the
+      // displayed range and readout in sync without applying a restored value,
+      // starting a mixer, or stealing a user gesture during the next frame.
+      if (volumeEnabled) {
+        const ticket = volumeTicket;
+        requestAnimationFrame(() => {
+          if (!parked && ticket === volumeTicket && requestedVolume === selectedVolume) {
+            showVolume(selectedVolume);
+          }
+        });
+      }
       if (!parked) return;
       if (!audio.paused) audio.pause();
       parked = false;
