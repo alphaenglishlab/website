@@ -16,7 +16,7 @@
  }
  function finish(auto){
   if(phase!=='answering')return;
-  const choice=picked();phase='graded';clearInterval(timer);opts.disabled=true;grade.disabled=true;
+  const choice=picked();phase='graded';clearInterval(timer);$('timer').hidden=true;opts.disabled=true;grade.disabled=true;
   $('left').textContent=auto?'0':$('left').textContent;
   state.textContent=auto?'解答時間が終わりました。':'解答を確定しました。';
   $('score').textContent=choice===null?'未解答です。正解：'+window.QUESTION.key:choice===window.QUESTION.key?'正解です。':'不正解です。正解：'+window.QUESTION.key;
