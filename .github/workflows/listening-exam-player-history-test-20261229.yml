@@ -71,10 +71,10 @@ jobs:
                   replay.tap()
                   page.wait_for_function("!document.querySelector('audio[data-listening-controls]').paused")
                   # Actual media seeks and rate changes, then stop and change again.
-                  slider=page.locator(".lc-seek")
-                  if slider.count():
-                      slider.press("Home")
-                      slider.press("ArrowRight")
+                  slider=page.locator('input[id$="-seek"]')
+                  expect(slider).to_be_enabled()
+                  slider.press("Home")
+                  slider.press("ArrowRight")
                   rate.select_option("0.85")
                   replay.tap()
                   rate.select_option("1.15")
