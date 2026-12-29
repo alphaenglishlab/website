@@ -83,6 +83,19 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const itemKey = key => storeKey + ':item:' + key;
   const saved = Object.create(null);
+  // Review snapshots are tab-local and never add an attempt or change persistence.
+  const gradedReviews = new Map();
+  let displayedGradeKey = null;
+  function restoreGradedReview() {
+    const key = attemptKey(), review = gradedReviews.get(key);
+    if (!review) return;
+    const draft = readAnswers();
+    if (draft.length !== review.draft.length || draft.some((value, i) => value !== review.draft[i])) {
+      gradedReviews.delete(key);
+      return;
+    }
+    result(review.output, false);
+  }
   let storageOk = true;
   function storageUnavailable() {
     storageOk = false;
@@ -206,10 +219,15 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     stop();
     const draft = loadDraft && Array.isArray(progress().draft) ? progress().draft : [];
     fields().forEach((input,i) => { input.value = typeof draft[i] === 'string' ? draft[i].slice(0,input.maxLength) : ''; });
-    if (!loadDraft) save({ draft: [] });
+    if (!loadDraft) {
+      gradedReviews.delete(attemptKey());
+      save({ draft: [] });
+    }
+    displayedGradeKey = null;
     $('result').hidden = true;
     $('notice').textContent = '';
     record();
+    if (loadDraft) restoreGradedReview();
     controls();
   }
   const selector = $('item'), picker = $('question-picker'), nextButton = $('next-question');
@@ -368,7 +386,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       list.append(row);
     });
   }
-  function result(data) {
+  function result(data, focus = true) {
+    displayedGradeKey = data ? attemptKey() : null;
     const cloze=activeExercise.format==='cloze';
     showBlankAnswers(data);
     $('score').textContent = data ? '一致度：' + data.score + '%' : '正解を表示しています。';
@@ -391,7 +410,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('translation').textContent = ja ? '（' + ja + '）' : '';
     $('translation-panel').hidden = !ja;
     $('result').hidden = false;
-    $('result').focus();
+    if (focus) $('result').focus();
     controls();
   }
   const requestedLevel = new URLSearchParams(location.search).get('grade');
@@ -405,23 +424,32 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
   window.addEventListener('storage', event => {
+    if (event.key === null || event.key === storeKey) gradedReviews.clear();
+    else if (event.key.startsWith(storeKey + ':item:')) gradedReviews.delete(event.key.slice((storeKey + ':item:').length));
     if (storageOk && current && (event.key === itemKey(attemptKey()) || event.key === storeKey)) record();
   });
-  $('attempt').addEventListener('input', () => { if (current) save({ draft: readAnswers() }); $('notice').textContent = ''; });
+  $('attempt').addEventListener('input', () => {
+    if (current) {
+      gradedReviews.delete(attemptKey());
+      if (displayedGradeKey === attemptKey() && !$('result').hidden) {
+        // Keep the already revealed reference, but never show stale answer diagnostics.
+        result(null, false);
+        $('score').textContent = '入力を変更しました。もう一度採点してください。';
+      }
+      save({ draft: readAnswers() });
+    }
+    $('notice').textContent = '';
+  });
   $('attempt').addEventListener('submit', event => {
     event.preventDefault();
     if (!current) return;
     const drafts=readAnswers();
-    if (!drafts.some(x => DictationGrade.tokens(x).length)) {
-      $('notice').textContent = '聞こえた英語を入力してください。';
-      focusFirst();
-      return;
-    }
     const output = activeExercise.format==='cloze'
       ? DictationGrade.gradeBlanks(activeExercise.targets,drafts)
       : DictationGrade.align(current.text,drafts[0]);
     const p = progress();
     save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts }, p);
+    gradedReviews.set(attemptKey(), { draft: drafts.slice(), output });
     record();
     result(output);
   });
