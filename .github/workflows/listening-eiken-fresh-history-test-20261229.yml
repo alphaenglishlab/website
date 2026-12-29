@@ -71,7 +71,9 @@ jobs:
               await expect(page.locator("#result")).to_have_text(score)
               await expect(page.locator("#status")).to_have_text(status)
               await expect(page.locator("#time")).to_be_hidden()
-              for ctl in ("#check","#start","#choices"): await expect(page.locator(ctl)).to_be_disabled()
+              for ctl in ("#check","#start"): await expect(page.locator(ctl)).to_be_disabled()
+              assert await page.locator("#choices").evaluate("e=>e.disabled")
+              assert await page.locator("input[name=ans]").evaluate_all("a=>a.every(i=>i.matches(':disabled'))")
               assert await page.locator("#audio").evaluate("a=>a.paused")
               if choice is not None: await expect(page.locator(f"input[name=ans][value='{choice}']")).to_be_checked()
               else: assert not await page.locator("input[name=ans]:checked").count()
@@ -132,8 +134,11 @@ jobs:
                               print("PASS fresh Back / reload / new visit",path,"auto blank" if auto else "manual",flush=True)
                           finally:
                               await ctx.close()
-                  await asyncio.gather(*(item(i,x) for i,x in enumerate(paths)),item(0,paths[0],True))
+                  results=await asyncio.gather(*(item(i,x) for i,x in enumerate(paths)),item(0,paths[0],True),return_exceptions=True)
+                  for i,r in enumerate(results):
+                      if isinstance(r,BaseException): print("FAIL",paths[i%len(paths)],repr(r),flush=True)
                   await browser.close()
+                  assert not any(isinstance(r,BaseException) for r in results),results
                   browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
                   ctx=await prepare(browser,p)
                   page=await ctx.new_page()
