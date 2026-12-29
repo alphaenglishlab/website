@@ -1,0 +1,74 @@
+name: TOEIC Part4 grade button browser QA
+on:
+  push:
+    branches: ["listening/toeic-part4-submit-test-20261229"]
+    paths: [".github/workflows/listening-toeic-part4-submit-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-part4-submit-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            toeic
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/part4/second/stage.js)" = "c51e18e346803403722408447dde619811198fcc"
+          test "$(git hash-object toeic/part4/second/index.html)" = "eb03f1ec5b7dd51aae22af980d35993f3eb458e7"
+          python -m venv "$RUNNER_TEMP/stage-qa"
+          "$RUNNER_TEMP/stage-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/stage-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/stage-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright,expect
+          base="http://127.0.0.1:8765"
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+              page=ctx.new_page()
+              with page.expect_response(lambda r:"stage.js?v=submit-after-broadcast-20261229" in r.url and r.ok):
+                  page.goto(base+"/toeic/part4/second/index.html")
+              grade=page.get_by_role("button",name="採点する")
+              expect(grade).to_be_disabled()
+              expect(page.locator("#review")).to_be_hidden()
+              page.locator("form").evaluate("f=>f.requestSubmit()")
+              expect(page.locator("form [role=status]")).to_contain_text("放送が終わってから")
+              page.locator("#broadcast").tap()
+              page.wait_for_function("!document.querySelector('#audio').paused")
+              expect(grade).to_be_disabled()
+              group=page.locator("form fieldset")
+              group.nth(0).locator("input[value='2']").check()
+              expect(group.nth(0).locator("input[value='2']")).to_be_checked()
+              page.wait_for_function("document.querySelector('#audio').ended",timeout=150000)
+              expect(grade).to_be_enabled()
+              grade.tap()
+              expect(page.locator("form [role=status]")).to_contain_text("全3問に答えて")
+              expect(page.locator("#review")).to_be_hidden()
+              group.nth(1).locator("input[value='3']").check()
+              group.nth(2).locator("input[value='1']").check()
+              grade.tap()
+              expect(page.locator("form [role=status]")).to_have_text("3 / 3 問正解")
+              expect(page.locator("#review")).to_be_visible()
+              page.locator(".listening-controls summary").tap()
+              rate=page.locator(".lc-rate")
+              rate.select_option("1.15")
+              page.locator("#broadcast").tap()
+              page.wait_for_function("!document.querySelector('#audio').paused")
+              page.locator("#broadcast").tap()
+              rate.select_option("0.85")
+              page.wait_for_timeout(600)
+              expect(rate).to_have_value("0.85")
+              assert page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+              expect(page.locator("form [role=status]")).to_have_text("3 / 3 問正解")
+              print("PASS disabled before and during, programmatic guard, choice during, natural end, partial policy, 3/3, review pause rate",browser.version,flush=True)
+              ctx.close()
+              browser.close()
+          PY
