@@ -24,7 +24,8 @@ jobs:
           adb version
           if [ ! -c /dev/kvm ]; then echo "KVM unavailable"; exit 1; fi
           ls -l /dev/kvm
-          "${ANDROID_HOME}/emulator/emulator" -accel-check
+          if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then sdkmanager --install emulator; fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           export ANDROID_AVD_HOME="$RUNNER_TEMP/alpha-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           sdkmanager --install "system-images;android-35;google_apis;x86_64"
