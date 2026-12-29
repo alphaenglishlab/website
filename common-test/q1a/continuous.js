@@ -28,13 +28,12 @@
  audio.addEventListener('timeupdate',paint);
  audio.addEventListener('waiting',()=>{if(phase==='running')status.textContent='放送を読み込んでいます。';});
  audio.addEventListener('error',()=>fail(serial));
- audio.addEventListener('ended',()=>{
-  if(phase!=='running')return;
-  const values=new FormData(form);
+ const historyKey='alphaCommonContinuousGradeV1',historyItem=location.pathname+'|'+audio.getAttribute('src')+'|'+keys.join(',')+'|20261229';
+ function renderGrade(choices,complete){
   phase='graded';freeze(true);play.hidden=true;
   let total=0;
   for(const [j,key] of keys.entries()){
-   const n=j+1,v=values.get('q'+n),right=v===String(key);total+=Number(right);
+   const n=j+1,v=choices[j],right=v===String(key);total+=Number(right);
    const verdict=get('verdict-'+n);
    verdict.dataset.result=v===null?'unanswered':right?'correct':'incorrect';
    verdict.textContent=v===null?'未解答':right?'✓ 正解':'× 不正解';
@@ -57,16 +56,37 @@
   get('result-title').textContent=perfect?'全問正解！':'採点結果';
   get('result-points').textContent=total+'/4問 正解　'+(total*4)+'/16点';
   get('result-message').textContent=perfect?'すべて聞き取れました！':total===3?'あと1問！ 復習して満点を目指しましょう。':total===2?'半分正解です。聞き直してさらに伸ばしましょう。':total===1?'1問正解です。1問ずつ復習しましょう。':'聞き直して、次の挑戦につなげましょう。';
-  try{sessionStorage.setItem('private-dnc-q1a-dec12-continuous-v1',JSON.stringify({correct:total}));}catch{}
+  if(complete){
+   try{sessionStorage.setItem('private-dnc-q1a-dec12-continuous-v1',JSON.stringify({correct:total}));}catch{}
+   try{history.replaceState({...history.state,[historyKey]:{item:historyItem,choices}},'');}catch{}
+  }
   score.hidden=false;form.classList.add('graded');
   document.body.classList.add('graded');
-  score.focus({preventScroll:true});
-  score.scrollIntoView({behavior:'instant',block:'start'});
+  if(complete){score.focus({preventScroll:true});score.scrollIntoView({behavior:'instant',block:'start'});}
+ }
+ audio.addEventListener('ended',()=>{
+  if(phase!=='running')return;
+  const values=new FormData(form);
+  renderGrade(keys.map((_,j)=>values.get('q'+(j+1))),true);
  });
+ function restoreGrade(){
+  try{
+   const current=history.state,saved=current?.[historyKey];
+   if(!saved)return;
+   const choices=saved.choices;
+   const groups=fields.map(f=>[...f.querySelectorAll('input[type="radio"]')]);
+   const valid=saved.item===historyItem&&Array.isArray(choices)&&choices.length===keys.length&&choices.every((v,j)=>v===null||groups[j].some(i=>i.value===v));
+   if(performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&valid){
+    groups.forEach((g,j)=>g.forEach(i=>{i.checked=i.value===choices[j];}));
+    renderGrade(choices,false);
+   }else{const next={...current};delete next[historyKey];history.replaceState(next,'');}
+  }catch{}
+ }
  addEventListener('pagehide',()=>{
   if(!['loading','running'].includes(phase))return;
   ++serial;phase='parked';freeze(true);audio.pause();
   play.hidden=false;play.disabled=false;play.textContent='放送を再開する';
   status.textContent='移動前の位置で一時停止しています。';
  });
+ restoreGrade();
 })();
