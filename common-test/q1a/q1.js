@@ -4,14 +4,34 @@
  let phase='ready',deadline=0,timer=0,task=0;
  const picked=()=>new FormData(form).get('pick');
  function showText(){review.hidden=false;document.body.classList.remove('broadcast-in-progress');}
- function finish(auto){
-  if(phase!=='answering')return;
-  const choice=picked();phase='graded';clearInterval(timer);$('timer').hidden=true;opts.disabled=true;grade.disabled=true;
+ const historyKey='alphaCommonQ1AGradeV1',historyItem=location.pathname+'|'+a.getAttribute('src')+'|2|20261229';
+ function renderGrade(auto,choice){
+  phase='graded';clearInterval(timer);$('timer').hidden=true;opts.disabled=true;grade.disabled=true;btn.disabled=true;
   $('left').textContent=auto?'0':$('left').textContent;
   state.textContent=auto?'解答時間が終わりました。':'解答を確定しました。';
   $('score').textContent=choice===null?'未解答です。正解：'+'2':choice==='2'?'正解です。':'不正解です。正解：'+'2';
-  try{sessionStorage.setItem('private-dnc-q1a-dec12-q1',choice==='2'?'1':'0');}catch{}
   showText();
+ }
+ function finish(auto){
+  if(phase!=='answering')return;
+  const choice=picked();renderGrade(auto,choice);
+  try{sessionStorage.setItem('private-dnc-q1a-dec12-q1',choice==='2'?'1':'0');}catch{}
+  try{history.replaceState({...history.state,[historyKey]:{item:historyItem,choice,auto}},'');}catch{}
+ }
+ function restoreGrade(){
+  try{
+   const current=history.state,saved=current?.[historyKey];
+   if(!saved)return;
+   const choices=[...form.querySelectorAll('input[name="pick"]')];
+   const valid=saved.item===historyItem&&typeof saved.auto==='boolean'&&
+    (saved.choice===null?saved.auto:choices.some(input=>input.value===saved.choice));
+   if(performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&valid){
+    choices.forEach(input=>{input.checked=input.value===saved.choice;});
+    renderGrade(saved.auto,saved.choice);
+   }else{
+    const next={...current};delete next[historyKey];history.replaceState(next,'');
+   }
+  }catch{}
  }
  function tick(){if(phase!=='answering')return;const left=Math.max(0,Math.ceil((deadline-performance.now())/1000));$('left').textContent=String(left);if(!left)finish(true);}
  function fail(token){if(token!==task||!['loading','playing'].includes(phase))return;phase='ready';opts.disabled=true;btn.disabled=false;state.textContent='再生できませんでした。もう一度お試しください。';}
@@ -24,4 +44,5 @@
  document.addEventListener('visibilitychange',tick);
  addEventListener('pagehide',()=>{if(['loading','playing'].includes(phase)){++task;opts.disabled=true;phase='interrupted';}});
  addEventListener('pageshow',()=>{if(phase==='interrupted'){phase='ready';btn.disabled=false;btn.textContent='放送を再開する';state.textContent='放送は一時停止しています。';}});
+ restoreGrade();
 })();
