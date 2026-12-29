@@ -1,4 +1,4 @@
-name: Common Test continuous live completed grade regression
+name: Common Test continuous question jump baseline
 on:
   push:
     branches: ["listening/common-continuous-fresh-history-live-qa-20261229"]
@@ -46,7 +46,7 @@ jobs:
                   fresh=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
                   cached=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
                   print("Chrome",fresh.version,flush=True)
-                  async def item(choices,cache=False,bad=False):
+                  async def item(choices,cache=False,bad=False,jump=False):
                       ctx=await (cached if cache else fresh).new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
                       await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith("https://alphaenglishlab.github.io/website/") else r.abort())
                       await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
@@ -70,6 +70,11 @@ jobs:
                           assert snapshot["choices"]==choices
                           marks=await page.locator(".choice-result").count()
                           verdicts=[await page.locator(f"#verdict-{i}").inner_text() for i in range(1,5)]
+                          if jump:
+                              await page.locator('a[href="#question-3"]').tap()
+                              await page.wait_for_timeout(300)
+                              print("JUMP",await page.evaluate("({url:location.href,state:!!history.state?.alphaCommonContinuousGradeV1,length:history.length,score:!document.querySelector('#score').hidden})"),flush=True)
+                              url=page.url
                           if bad: await page.evaluate("history.replaceState({...history.state,alphaCommonContinuousGradeV1:{...history.state.alphaCommonContinuousGradeV1,choices:['invalid']}},'')")
                           if cache:
                               await page.locator(".listening-controls summary").tap()
@@ -93,6 +98,13 @@ jobs:
                               assert await page.evaluate("!history.state||!history.state.alphaCommonContinuousGradeV1")
                               print("PASS invalid entry rejected",flush=True)
                               return
+                          if jump:
+                              observed=await page.evaluate("({url:location.href,shows:window.__historyShows,nav:performance.getEntriesByType('navigation')[0].type,score:document.querySelector('#result-points').textContent,hidden:document.querySelector('#score').hidden,checked:[...document.querySelectorAll('#quiz input:checked')].map(x=>x.value),marks:document.querySelectorAll('.choice-result').length,reviews:[...document.querySelectorAll('.review-panel')].map(x=>!x.hidden),paused:document.querySelector('#audio').paused,state:!!history.state?.alphaCommonContinuousGradeV1})")
+                              print("POST-JUMP BACK",observed,flush=True)
+                              if observed["hidden"]:
+                                  assert observed["checked"]==[] and observed["marks"]==0 and observed["reviews"]==[False]*4 and observed["paused"] and not observed["state"]
+                                  print("REPRODUCED fragment entry lost completed grade",flush=True)
+                                  return
                           await expect(page.locator("#result-points")).to_have_text(score)
                           await expect(page.locator("#score")).to_be_visible()
                           assert marks==await page.locator(".choice-result").count()
@@ -125,7 +137,7 @@ jobs:
                           await expect(page.locator("#score")).to_be_hidden()
                           print("PASS",choices,"cache",cache,"score",score,"marks",marks,flush=True)
                       finally: await ctx.close()
-                  await asyncio.gather(item(["2","4","1","3"]),item(["2","1",None,"3"]),item([None]*4),item(["1","2","3","4"],bad=True),item(["2","4","1","3"],cache=True))
+                  await asyncio.gather(item(["2","4","1","3"]),item(["2","4","1","3"],jump=True))
                   await fresh.close()
                   await cached.close()
           asyncio.run(run())
