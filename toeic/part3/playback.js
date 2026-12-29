@@ -2,6 +2,14 @@
 const start=document.querySelector('#start'), audio=document.querySelector('#audio'), status=document.querySelector('#play-status'), grade=document.querySelector('button[type="submit"]');
 let playTicket=0;
 let phase='ready';
+// A completed result restored by app.js is already past the broadcast.
+if(document.querySelector('form[data-history-grade-restored="true"]')){
+ phase='ended';grade.disabled=false;
+ const review=document.querySelector('#review');
+ start.disabled=!review||review.hidden;
+ if(!start.disabled)start.textContent='聞き直す';
+ status.textContent='放送が終了しました。採点できます。';
+}
 start.addEventListener('click',async()=>{
  if(phase!=='ready')return;
  const ticket=++playTicket;
