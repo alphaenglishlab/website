@@ -84,7 +84,9 @@ jobs:
                   # Navigate through the real link, return using browser history.
                   page.locator(f'a[href="{next_path}"]').last.tap()
                   page.wait_for_url("**/"+next_path)
-                  page.go_back(wait_until="domcontentloaded")
+                  # BFCache restoration need not fire DOMContentLoaded again.
+                  page.evaluate("history.back()")
+                  expect(page).to_have_url(base+"/"+path,timeout=15000)
                   page.wait_for_timeout(800)
                   expect(page.locator(".listening-controls")).to_have_count(1)
                   assert player.evaluate("a=>a.paused")
