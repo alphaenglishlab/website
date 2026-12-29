@@ -29,7 +29,7 @@ jobs:
             for n in nums[:5]:
               req=urllib.request.Request(base+'no'+n+'.html',headers={'Cache-Control':'no-cache'})
               with urllib.request.urlopen(req,timeout=10) as response: data=response.read()
-              hashes.append(hashlib.sha1(('blob '+str(len(data))+'\\0').encode()+data).hexdigest())
+              hashes.append(hashlib.sha1(('blob '+str(len(data))).encode()+bytes([0])+data).hexdigest())
             if hashes==expected: break
             time.sleep(5)
           assert hashes==expected,(hashes,expected)
