@@ -16,6 +16,10 @@ jobs:
         run: |
           set -eu
           echo "Official SDK and hardware acceleration status"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdk=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -x "$sdk"
+          export PATH="$(dirname "$sdk"):$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager --version
           adb version
           if [ ! -c /dev/kvm ]; then echo "KVM unavailable"; exit 1; fi
