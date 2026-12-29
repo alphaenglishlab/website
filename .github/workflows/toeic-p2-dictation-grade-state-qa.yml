@@ -79,7 +79,7 @@ jobs:
                           assert await page.locator('audio').evaluate('a=>a.paused && Math.abs(a.playbackRate-.85)<.001')
                           await goto_other(page,j)
                           if cached: await page.evaluate('setTimeout(()=>history.back(),50)')
-                else: await page.go_back(wait_until='domcontentloaded')
+                          else: await page.go_back(wait_until='domcontentloaded')
                           await expect(page).to_have_url(url(i))
                           await page.wait_for_function('window.__shows.length>0')
                           await result(page,2)
