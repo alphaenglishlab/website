@@ -1,6 +1,6 @@
 'use strict';
 const player=document.querySelector('#audio'), start=document.querySelector('#broadcast'), playStatus=document.querySelector('#player-state');
-const form=document.querySelector('form'), review=document.querySelector('#review'), status=form.querySelector('[role=status]');
+const form=document.querySelector('form'), review=document.querySelector('#review'), status=form.querySelector('[role=status]'), grade=form.querySelector('button');
 const groups=[...form.querySelectorAll('fieldset')], keys=[2,3,1];
 let done=false, generation=0;
 function clear(){review.hidden=true;review.open=false;status.textContent='';for(const g of groups)g.querySelector('.result').hidden=true;}
@@ -23,6 +23,6 @@ start.addEventListener('click',async()=>{
   try{await player.play();if(id===generation&&!done)playStatus.textContent='放送中';}
   catch{if(id===generation){start.disabled=false;playStatus.textContent='再生できませんでした。';}}
 });
-player.addEventListener('ended',()=>{if(done)return;done=true;window.broadcastFinished=true;playStatus.textContent='放送が終了しました。';});
+player.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=false;window.broadcastFinished=true;playStatus.textContent='放送が終了しました。';});
 player.addEventListener('error',()=>{++generation;start.disabled=false;playStatus.textContent='音声を読み込めませんでした。';});
 window.addEventListener('pagehide',()=>{++generation;if(!done){start.disabled=false;playStatus.textContent='放送は停止しました。';}player.pause();});
