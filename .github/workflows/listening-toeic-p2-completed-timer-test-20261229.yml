@@ -1,0 +1,76 @@
+name: TOEIC Part2 completed timer QA
+on:
+  push:
+    branches: ["listening/toeic-p2-completed-timer-test-20261229"]
+    paths: [".github/workflows/listening-toeic-p2-completed-timer-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-p2-completed-timer-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            toeic
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/part2/practice.js)" = "09d22950b69a26e87049935bda544bc7402531a3"
+          python -m venv "$RUNNER_TEMP/p2timer-qa"
+          "$RUNNER_TEMP/p2timer-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/p2timer-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/p2timer-qa/bin/python" - <<'PY'
+          import asyncio,hashlib,urllib.request
+          from playwright.async_api import async_playwright,expect
+          base="http://127.0.0.1:8765"
+          live="https://alphaenglishlab.github.io/website"
+          old=urllib.request.urlopen(live+"/toeic/part2/practice.js?v=back-restart-label-1",timeout=20).read()
+          assert hashlib.sha1(b"blob "+str(len(old)).encode()+b"\0"+old).hexdigest()=="212001ccf77304c4dbd135065cd8abeee1b0a87b"
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+                  print("Chrome",browser.version,flush=True)
+                  sem=asyncio.Semaphore(4)
+                  async def item(num,origin,mode,auto=False):
+                      async with sem:
+                          ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                          await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(origin+"/") else r.abort())
+                          page=await ctx.new_page()
+                          try:
+                              await page.goto(origin+f"/toeic/part2/no{num:02}.html")
+                              await expect(page.locator("#timer")).to_be_hidden()
+                              await page.locator("#play").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              key=await page.evaluate("window.QUESTION.key")
+                              if not auto:
+                                  choice=key if num%2==0 else "ABC"[("ABC".index(key)+1)%3]
+                                  await page.locator(f"input[name=pick][value='{choice}']").check()
+                              await page.wait_for_function("document.querySelector('#audio').ended",timeout=90000)
+                              await expect(page.locator("#timer")).to_be_visible()
+                              if not auto:
+                                  await expect(page.locator("#grade")).to_be_enabled()
+                                  await page.locator("#grade").tap()
+                              await expect(page.locator("#review")).to_be_visible(timeout=15000)
+                              await expect(page.locator("#grade")).to_be_disabled()
+                              if mode=="baseline":
+                                  await expect(page.locator("#timer")).to_be_visible()
+                                  print("REPRO baseline residual timer",num,await page.locator("#left").inner_text(),flush=True)
+                              else:
+                                  await expect(page.locator("#timer")).to_be_hidden()
+                                  if auto:
+                                      await expect(page.locator("#score")).to_contain_text("未解答")
+                                  else:
+                                      await expect(page.locator("#score")).to_have_text("正解です。" if choice==key else "不正解です。正解："+key)
+                                  print("PASS completed timer hidden and scoring unchanged",num,"auto" if auto else "manual",flush=True)
+                          finally:
+                              await ctx.close()
+                  await asyncio.gather(item(10,live,"baseline"),*[item(n,base,"candidate") for n in (7,8,9,10,11,17)],item(7,base,"candidate",True))
+                  await browser.close()
+          asyncio.run(run())
+          PY
