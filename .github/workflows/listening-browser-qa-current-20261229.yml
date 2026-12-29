@@ -159,7 +159,7 @@ jobs:
                   assert len(groups)==3
                   for name in groups: page.locator("input[type=radio][name='"+name+"']").first.check()
                   page.wait_for_function("document.querySelector('#audio').ended",timeout=110000)
-                  page.locator(submit_selector).click()
+                  page.get_by_role("button",name="採点する").click()
                   expect(page.locator("#review")).to_be_visible()
                   page.locator(".listening-controls summary").click()
                   rate.select_option("1.15")
