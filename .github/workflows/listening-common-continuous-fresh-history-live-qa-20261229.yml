@@ -1,0 +1,132 @@
+name: Common Test continuous live completed grade regression
+on:
+  push:
+    branches: ["listening/common-continuous-fresh-history-live-qa-20261229"]
+    paths: [".github/workflows/listening-common-continuous-fresh-history-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/common-continuous-fresh-history-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            common-test
+      - run: |
+          set -eu
+          test "$(git hash-object common-test/q1a/continuous.js)" = "ca63e8185e40e9cedcedcdfeafe29f8c90815165"
+          test "$(git hash-object common-test/q1a/continuous.html)" = "1335e88a6da93af6f6abe41589ee03415fdfa8c9"
+          python -m venv "$RUNNER_TEMP/continuous-history"
+          "$RUNNER_TEMP/continuous-history/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/continuous-history/bin/python" - <<'PY'
+          import asyncio,hashlib,time,urllib.request
+          files={"common-test/q1a/continuous.js":"ca63e8185e40e9cedcedcdfeafe29f8c90815165","common-test/q1a/continuous.html":"1335e88a6da93af6f6abe41589ee03415fdfa8c9"}
+          for path,expected in files.items():
+              deadline=time.monotonic()+180
+              while True:
+                  try:
+                      data=urllib.request.urlopen("https://alphaenglishlab.github.io/website/"+path+"?version=history-entry-20261229",timeout=15).read()
+                      actual=hashlib.sha1(b"blob "+str(len(data)).encode()+bytes([0])+data).hexdigest()
+                      if actual==expected: break
+                  except Exception as e:
+                      print("waiting for public deploy",path,type(e).__name__,flush=True)
+                  if time.monotonic()>deadline: raise RuntimeError("public blob mismatch "+path)
+                  time.sleep(5)
+              print("exact live blob",path,expected,flush=True)
+          from playwright.async_api import async_playwright,expect
+          BASE="https://alphaenglishlab.github.io/website/common-test/q1a/"
+          KEY="private-dnc-q1a-dec12-continuous-v1"
+          async def run():
+              async with async_playwright() as p:
+                  fresh=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  cached=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
+                  print("Chrome",fresh.version,flush=True)
+                  async def item(choices,cache=False,bad=False):
+                      ctx=await (cached if cache else fresh).new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                      await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith("https://alphaenglishlab.github.io/website/") else r.abort())
+                      await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                      page=await ctx.new_page()
+                      url=BASE+"continuous.html"
+                      try:
+                          async with page.expect_response(lambda r:"continuous.js?v=history-entry-20261229" in r.url and r.ok):
+                              await page.goto(url)
+                          await expect(page.locator("#score")).to_be_hidden()
+                          await page.locator("#play").tap()
+                          await page.wait_for_function("!document.querySelector('#audio').paused")
+                          for i,v in enumerate(choices,1):
+                              if v is not None: await page.locator(f'input[name=q{i}][value="{v}"]').check()
+                          await page.wait_for_function("document.querySelector('#audio').ended",timeout=150000)
+                          await expect(page.locator("#score")).to_be_visible()
+                          expected=sum(v==k for v,k in zip(choices,["2","4","1","3"]))
+                          score=await page.locator("#result-points").inner_text()
+                          assert f"{expected}/4" in score and f"{expected*4}/16" in score
+                          assert await page.evaluate("(k)=>JSON.parse(sessionStorage.getItem(k)).correct",KEY)==expected
+                          snapshot=await page.evaluate("history.state.alphaCommonContinuousGradeV1")
+                          assert snapshot["choices"]==choices
+                          marks=await page.locator(".choice-result").count()
+                          verdicts=[await page.locator(f"#verdict-{i}").inner_text() for i in range(1,5)]
+                          if bad: await page.evaluate("history.replaceState({...history.state,alphaCommonContinuousGradeV1:{...history.state.alphaCommonContinuousGradeV1,choices:['invalid']}},'')")
+                          if cache:
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator(".listening-volume input").fill("80")
+                          await page.locator('a[href="index.html"]').last.tap()
+                          await expect(page).to_have_url(BASE+"index.html")
+                          await page.evaluate("(k)=>sessionStorage.setItem(k,'sentinel')",KEY)
+                          if cache:
+                              await page.evaluate("setTimeout(()=>history.back(),50)")
+                          else: await page.go_back(wait_until="domcontentloaded")
+                          await expect(page).to_have_url(url)
+                          await page.wait_for_timeout(700)
+                          shows=await page.evaluate("window.__historyShows")
+                          assert (True in shows)==cache,(cache,shows)
+                          if not cache: assert await page.evaluate("performance.getEntriesByType('navigation')[0].type")=="back_forward"
+                          assert await page.evaluate("(k)=>sessionStorage.getItem(k)",KEY)=="sentinel"
+                          if bad:
+                              await expect(page.locator("#score")).to_be_hidden()
+                              assert not await page.locator(".choice-result").count()
+                              assert await page.evaluate("!history.state||!history.state.alphaCommonContinuousGradeV1")
+                              print("PASS invalid entry rejected",flush=True)
+                              return
+                          await expect(page.locator("#result-points")).to_have_text(score)
+                          await expect(page.locator("#score")).to_be_visible()
+                          assert marks==await page.locator(".choice-result").count()
+                          assert verdicts==[await page.locator(f"#verdict-{i}").inner_text() for i in range(1,5)]
+                          assert snapshot==await page.evaluate("history.state.alphaCommonContinuousGradeV1")
+                          assert await page.evaluate("Array.from(document.querySelectorAll('form fieldset')).every(f=>f.disabled)")
+                          for i,v in enumerate(choices,1):
+                              if v is not None: await expect(page.locator(f'input[name=q{i}][value="{v}"]')).to_be_checked()
+                              else: assert not await page.locator(f'input[name=q{i}]:checked').count()
+                              await expect(page.locator(f"#review-{i}")).to_be_visible()
+                          assert await page.locator("#audio").evaluate("a=>a.paused")
+                          if cache:
+                              await expect(page.locator(".lc-rate")).to_have_value("1.15")
+                              await expect(page.locator(".listening-volume output")).to_have_text("80%")
+                          elif choices[0]=="2":
+                              await page.locator("#play").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator("#play").tap()
+                              await page.locator(".lc-rate").select_option("0.85")
+                              await page.wait_for_timeout(500)
+                              assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                              await expect(page.locator("#result-points")).to_have_text(score)
+                          await page.reload()
+                          await expect(page.locator("#score")).to_be_hidden()
+                          assert await page.evaluate("!history.state||!history.state.alphaCommonContinuousGradeV1")
+                          await page.goto(BASE+"index.html")
+                          await page.goto(url)
+                          await expect(page.locator("#score")).to_be_hidden()
+                          print("PASS",choices,"cache",cache,"score",score,"marks",marks,flush=True)
+                      finally: await ctx.close()
+                  await asyncio.gather(item(["2","4","1","3"]),item(["2","1",None,"3"]),item([None]*4),item(["1","2","3","4"],bad=True),item(["2","4","1","3"],cache=True))
+                  await fresh.close()
+                  await cached.close()
+          asyncio.run(run())
+          PY
