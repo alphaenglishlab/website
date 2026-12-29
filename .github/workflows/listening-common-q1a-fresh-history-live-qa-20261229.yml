@@ -37,7 +37,7 @@ jobs:
               while True:
                   try:
                       data=urllib.request.urlopen("https://alphaenglishlab.github.io/website/"+path+"?version=history-entry-20261229",timeout=15).read()
-                      actual=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\\0"+data).hexdigest()
+                      actual=hashlib.sha1(b"blob "+str(len(data)).encode()+bytes([0])+data).hexdigest()
                       if actual==expected: break
                   except Exception as e:
                       print("waiting for public deploy",path,type(e).__name__,flush=True)
