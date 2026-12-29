@@ -47,7 +47,7 @@ jobs:
                   expect(page.locator("#review")).to_be_visible()
                   for k in range(len(answers)):
                       expect(fields.nth(k)).to_have_attribute("aria-invalid","true")
-                      fields.nth(k).fill("   ")
+                  for k in range(len(answers)): fields.nth(k).fill("   ")
                   grade.tap()
                   expect(score).to_have_text(f"0 / {len(answers)} 正解")
                   for k,ans in enumerate(answers): fields.nth(k).fill(ans)
