@@ -1,0 +1,100 @@
+name: Published Common Test single review parity QA
+on:
+  push:
+    branches: ["listening/common-q1a-single-review-live-qa-20261229"]
+    paths: [".github/workflows/listening-common-q1a-single-review-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/common-q1a-single-review-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            common-test
+      - run: |
+          set -eu
+          test "$(git hash-object common-test/q1a/q1.html)" = "8d7d19911856920cceb501bc15cc9240e55390c5"
+          test "$(git hash-object common-test/q1a/q2.html)" = "b4ee65da8b23a3608b857888333850d934542d9d"
+          test "$(git hash-object common-test/q1a/q3.html)" = "15de0af55fd790c1d5313ec6010d2476627a4aca"
+          test "$(git hash-object common-test/q1a/q4.html)" = "9c28b8fe179f81c0ab7e965c6112a00c4a0f53b6"
+          test "$(git hash-object common-test/q1a/q1.js)" = "0ba7b418167ee1556a37198bc25aeb7a8b4aa58e"
+          test "$(git hash-object common-test/q1a/q2.js)" = "fef9bcd61b61a0e062070ce2f93d589786bbe44e"
+          test "$(git hash-object common-test/q1a/q3.js)" = "35a66ba8083cc1b07897db2974944b04cbf1503a"
+          test "$(git hash-object common-test/q1a/q4.js)" = "9dc59dcc90138342de73f8c96f3e997aad20b42a"
+          python -m venv "$RUNNER_TEMP/ct-qa"
+          "$RUNNER_TEMP/ct-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/ct-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          BASE="https://alphaenglishlab.github.io/website"
+          import hashlib,urllib.request,time,concurrent.futures
+          expected={"common-test/q1a/q1.html":"8d7d19911856920cceb501bc15cc9240e55390c5","common-test/q1a/q2.html":"b4ee65da8b23a3608b857888333850d934542d9d","common-test/q1a/q3.html":"15de0af55fd790c1d5313ec6010d2476627a4aca","common-test/q1a/q4.html":"9c28b8fe179f81c0ab7e965c6112a00c4a0f53b6","common-test/q1a/q1.js":"0ba7b418167ee1556a37198bc25aeb7a8b4aa58e","common-test/q1a/q2.js":"fef9bcd61b61a0e062070ce2f93d589786bbe44e","common-test/q1a/q3.js":"35a66ba8083cc1b07897db2974944b04cbf1503a","common-test/q1a/q4.js":"9dc59dcc90138342de73f8c96f3e997aad20b42a"}
+          def same(pair):
+              path,sha=pair
+              try:
+                  data=urllib.request.urlopen(urllib.request.Request(BASE+"/"+path,headers={"Cache-Control":"no-cache"}),timeout=15).read()
+                  return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==sha
+              except Exception:
+                  return False
+          deadline=time.monotonic()+180
+          while True:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                  flags=list(pool.map(same,expected.items()))
+              if all(flags): break
+              if time.monotonic()>deadline: raise RuntimeError("Published hash mismatch")
+              time.sleep(10)
+          print("PASS live exact 8 HTML/JS blobs",flush=True)
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+                  print("Chrome",browser.version,flush=True)
+                  ctx=await browser.new_context()
+                  await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=await ctx.new_page()
+                  await page.goto(BASE+"/common-test/q1a/continuous.html")
+                  expected=[]
+                  for i in range(1,5):
+                      el=page.locator(f"#review-{i} .review-body")
+                      expected.append((await el.locator("p[lang=en]").text_content(),await el.locator("p").nth(3).text_content()))
+                  await ctx.close()
+                  sem=asyncio.Semaphore(4)
+                  async def test(i,width):
+                      async with sem:
+                          opts={**p.devices["Pixel 7"],"viewport":{"width":width,"height":900}} if width<500 else {"viewport":{"width":width,"height":900}}
+                          ctx=await browser.new_context(**opts)
+                          await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                          page=await ctx.new_page()
+                          try:
+                              await page.goto(BASE+f"/common-test/q1a/q{i}.html")
+                              await expect(page.locator("#review")).to_be_hidden()
+                              await page.locator("#play").click()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              key=[2,4,1,3][i-1]
+                              chosen=key if width!=320 else key%4+1
+                              await page.locator(f"input[name=pick][value='{chosen}']").check()
+                              await page.wait_for_function("document.querySelector('#audio').ended",timeout=90000)
+                              await expect(page.locator("#grade")).to_be_enabled()
+                              await page.locator("#grade").click()
+                              await expect(page.locator("#score")).to_have_text("正解です。" if chosen==key else f"不正解です。正解：{key}")
+                              await expect(page.locator("#timer")).to_be_hidden()
+                              await expect(page.locator("#review")).to_be_visible()
+                              await page.locator("#review summary").click()
+                              await expect(page.locator("#review-content p[lang=en]")).to_have_count(1)
+                              await expect(page.locator("#review-content p[lang=en]")).to_have_text(expected[i-1][0])
+                              await expect(page.locator("#review-content p").nth(3)).to_have_text(expected[i-1][1])
+                              assert "Question number" not in await page.locator("#review").inner_text()
+                              assert "Listen again" not in await page.locator("#review").inner_text()
+                              assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                              print("PASS single review parity, score, layout",i,width,flush=True)
+                          finally:
+                              await ctx.close()
+                  await asyncio.gather(*(test(i,w) for i in range(1,5) for w in (320,360,1280)))
+                  await browser.close()
+          asyncio.run(run())
+          PY
