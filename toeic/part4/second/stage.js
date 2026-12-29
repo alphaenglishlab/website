@@ -3,21 +3,42 @@ const player=document.querySelector('#audio'), start=document.querySelector('#br
 const form=document.querySelector('form'), review=document.querySelector('#review'), status=form.querySelector('[role=status]'), grade=form.querySelector('button');
 const groups=[...form.querySelectorAll('fieldset')], keys=[2,3,1];
 let done=false, generation=0;
-function clear(){review.hidden=true;review.open=false;status.textContent='';for(const g of groups)g.querySelector('.result').hidden=true;}
+const gradeHistoryKey='alphaToeicP4SecondGradeV1',gradeHistoryItem=location.pathname+'|'+player.getAttribute('src')+'|'+keys.join(',')+'|20261229';
+function clearGradeHistory(){
+  try{const current=history.state;if(!current?.[gradeHistoryKey])return;const next={...current};delete next[gradeHistoryKey];history.replaceState(next,'');}catch{}
+}
+function clear(){review.hidden=true;review.open=false;status.textContent='';for(const g of groups)g.querySelector('.result').hidden=true;clearGradeHistory();}
+function renderGrade(choices){
+  let count=0;
+  for(const [i,g] of groups.entries()){
+    const p=g.querySelector('.result'), ok=Number(choices[i])===keys[i];
+    if(ok)count++;
+    p.textContent=ok?'正解です。':'不正解です。正解：'+String.fromCharCode(64+keys[i]);p.hidden=false;
+  }
+  status.textContent=count+' / 3 問正解';review.hidden=false;document.body.classList.add('review-unlocked');
+}
 form.addEventListener('change',clear);
 form.addEventListener('submit',e=>{
   e.preventDefault();
   if(!done){status.textContent='放送が終わってから採点してください。';return;}
   const selected=groups.map(g=>g.querySelector(':checked'));
   if(selected.some(p=>!p)){clear();status.textContent='全3問に答えてください。';return;}
-  let count=0;
-  for(const [i,g] of groups.entries()){
-    const p=g.querySelector('.result'), ok=Number(selected[i].value)===keys[i];
-    if(ok)count++;
-    p.textContent=ok?'正解です。':'不正解です。正解：'+String.fromCharCode(64+keys[i]);p.hidden=false;
-  }
-  status.textContent=count+' / 3 問正解';review.hidden=false;document.body.classList.add('review-unlocked');
+  const choices=selected.map(p=>p.value);
+  renderGrade(choices);
+  try{history.replaceState({...history.state,[gradeHistoryKey]:{item:gradeHistoryItem,choices}},'');}catch{}
 });
+function restoreGrade(){
+  try{
+    const saved=history.state?.[gradeHistoryKey];if(!saved)return;
+    const choices=saved.choices,inputs=groups.map(g=>[...g.querySelectorAll('input[type="radio"]')]);
+    const valid=saved.item===gradeHistoryItem&&Array.isArray(choices)&&choices.length===keys.length&&choices.every((v,i)=>inputs[i].some(x=>x.value===v));
+    if(performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&valid){
+      inputs.forEach((g,i)=>g.forEach(x=>{x.checked=x.value===choices[i];}));
+      done=true;window.broadcastFinished=true;grade.disabled=false;start.disabled=true;playStatus.textContent='放送が終了しました。';
+      renderGrade(choices);
+    }else clearGradeHistory();
+  }catch{}
+}
 start.addEventListener('click',async()=>{
   const id=++generation;start.disabled=true;
   try{await player.play();if(id===generation&&!done)playStatus.textContent='放送中';}
@@ -26,3 +47,5 @@ start.addEventListener('click',async()=>{
 player.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=false;window.broadcastFinished=true;playStatus.textContent='放送が終了しました。';});
 player.addEventListener('error',()=>{++generation;start.disabled=false;playStatus.textContent='音声を読み込めませんでした。';});
 window.addEventListener('pagehide',()=>{++generation;if(!done){start.disabled=false;playStatus.textContent='放送は停止しました。';}player.pause();});
+
+restoreGrade();
