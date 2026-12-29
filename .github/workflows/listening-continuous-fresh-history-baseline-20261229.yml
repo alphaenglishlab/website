@@ -1,0 +1,72 @@
+name: Remaining continuous exam fresh history baseline
+on:
+  push:
+    branches: ["listening/continuous-fresh-history-baseline-20261229"]
+    paths: [".github/workflows/listening-continuous-fresh-history-baseline-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/continuous-fresh-history-baseline-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - run: |
+          set -eu
+          python -m venv "$RUNNER_TEMP/remaining-history-qa"
+          "$RUNNER_TEMP/remaining-history-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/remaining-history-qa/bin/python" - <<'PY'
+          import asyncio,hashlib,urllib.request
+          from playwright.async_api import async_playwright,expect
+          BASE="https://alphaenglishlab.github.io/website/"
+          routes=[
+           ("common-test/q1a/continuous.html","common-test/q1a/index.html","#play","#score","#result-points",None,"6a8343581a9a84149c57c34fc2ec9710a98b704c"),
+           ("toeic/part3/index.html","toeic/practice/index.html","#start","#review","form [role=status]","form button[type=submit]","4ce1eb89e29738f23b307083e039616f96c3f254"),
+           ("toeic/part4/index.html","toeic/practice/index.html","#start","#review","form [role=status]","form button[type=submit]","c8fa877d309c1eee673c39974ef3efde76b8877a"),
+           ("toeic/part4/second/index.html","toeic/practice/index.html","#broadcast","#review","form [role=status]","form button","eb03f1ec5b7dd51aae22af980d35993f3eb458e7")]
+          for item in routes:
+              data=urllib.request.urlopen(BASE+item[0]+"?qa=fresh-history-baseline",timeout=20).read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+bytes([0])+data).hexdigest()==item[-1],item[0]
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  print("Chrome",browser.version,flush=True)
+                  async def item(route):
+                      src,dest,start,review,score,grade,sha=route
+                      ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                      await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE) else r.abort())
+                      await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                      page=await ctx.new_page()
+                      try:
+                          await page.goto(BASE+src)
+                          await page.locator(start).tap()
+                          await page.wait_for_function("!document.querySelector('audio').paused")
+                          groups=page.locator("form fieldset")
+                          for i in range(await groups.count()):
+                              await groups.nth(i).locator("input[type=radio]").first.check()
+                          await page.wait_for_function("document.querySelector('audio').ended",timeout=150000)
+                          if grade:
+                              await expect(page.locator(grade)).to_be_enabled()
+                              await page.locator(grade).tap()
+                          await expect(page.locator(review)).to_be_visible()
+                          prior=await page.locator(score).inner_text()
+                          assert prior.strip()
+                          choice=await page.locator("form input[type=radio]:checked").count()
+                          await page.goto(BASE+dest)
+                          await page.go_back(wait_until="domcontentloaded")
+                          await expect(page).to_have_url(BASE+src)
+                          await page.wait_for_timeout(400)
+                          nav=await page.evaluate("performance.getEntriesByType('navigation')[0].type")
+                          shows=await page.evaluate("window.__historyShows")
+                          assert nav=="back_forward" and True not in shows, (nav,shows)
+                          hidden=await page.locator(review).is_hidden()
+                          now=await page.locator(score).inner_text()
+                          selected=await page.locator("form input[type=radio]:checked").count()
+                          assert await page.locator("audio").evaluate("a=>a.paused")
+                          print("FRESH RESULT",src,"prior",repr(prior),"now",repr(now),"review hidden",hidden,"selected before/after",choice,selected,"navigation",nav,"pageshow",shows,flush=True)
+                      finally:
+                          await ctx.close()
+                  await asyncio.gather(*(item(route) for route in routes))
+                  await browser.close()
+          asyncio.run(run())
+          PY
