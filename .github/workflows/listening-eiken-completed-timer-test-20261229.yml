@@ -1,0 +1,79 @@
+name: Eiken completed timer browser QA
+on:
+  push:
+    branches: ["listening/eiken-completed-timer-test-20261229"]
+    paths: [".github/workflows/listening-eiken-completed-timer-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/eiken-completed-timer-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            eiken-practice
+      - run: |
+          set -eu
+          test "$(git hash-object eiken-practice/grade2/part1/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade2/part2/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade3/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/grade4/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          test "$(git hash-object eiken-practice/pre2/part3/practice.js)" = "bd81323c8d95ed2b64a8b493c41814329c524b89"
+          python -m venv "$RUNNER_TEMP/timer-qa"
+          "$RUNNER_TEMP/timer-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/timer-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/timer-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          base="http://127.0.0.1:8765"
+          paths=["eiken-practice/grade2/part1/index.html","eiken-practice/grade2/part1/q02.html","eiken-practice/grade2/part1/q03.html","eiken-practice/grade2/part1/q04.html","eiken-practice/grade2/part2/index.html","eiken-practice/grade2/part2/q02.html","eiken-practice/grade2/part2/q03.html","eiken-practice/grade2/part2/q04.html","eiken-practice/grade3/part3/index.html","eiken-practice/grade4/part3/index.html","eiken-practice/pre2/part3/index.html","eiken-practice/pre2/part3/q02.html","eiken-practice/pre2/part3/q03.html","eiken-practice/pre2/part3/q04.html"]
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+                  print("Chrome",browser.version,flush=True)
+                  sem=asyncio.Semaphore(5)
+                  async def item(path,i,auto=False):
+                      async with sem:
+                          ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                          await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                          page=await ctx.new_page()
+                          try:
+                              async with page.expect_response(lambda r:"practice.js?v=completed-timer-20261229" in r.url and r.ok):
+                                  await page.goto(base+"/"+path)
+                              await expect(page.locator("#time")).to_be_hidden()
+                              await expect(page.locator("#check")).to_be_disabled()
+                              await page.locator("#start").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              key=await page.locator("#quiz").get_attribute("data-key")
+                              selected=key if i%2==0 else str((int(key)+1)%4)
+                              if not auto:
+                                  await page.locator("input[name=ans][value='"+selected+"']").check()
+                              await page.wait_for_function("document.querySelector('#audio').ended",timeout=150000)
+                              await expect(page.locator("#time")).to_be_visible()
+                              await expect(page.locator("#check")).to_be_enabled()
+                              if not auto:
+                                  assert int(await page.locator("#seconds").inner_text())>0
+                                  await page.locator("#check").tap()
+                              await expect(page.locator("#review")).to_be_visible(timeout=25000)
+                              await expect(page.locator("#time")).to_be_hidden()
+                              await expect(page.locator("#check")).to_be_disabled()
+                              if auto:
+                                  await expect(page.locator("#result")).to_contain_text("未解答")
+                                  await expect(page.locator("#status")).to_contain_text("解答時間が終わりました")
+                              else:
+                                  await expect(page.locator("#result")).to_have_text("正解です。" if selected==key else "不正解です。正解："+str(int(key)+1))
+                                  await expect(page.locator("#status")).to_contain_text("確定")
+                              print("PASS final timer hidden and score preserved",path,"auto blank" if auto else "manual",flush=True)
+                          finally:
+                              await ctx.close()
+                  await asyncio.gather(*[item(path,i) for i,path in enumerate(paths)],item(paths[0],0,True))
+                  await browser.close()
+          asyncio.run(run())
+          PY
