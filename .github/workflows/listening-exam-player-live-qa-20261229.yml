@@ -1,0 +1,263 @@
+name: Live exam player browser regression
+on:
+  push:
+    branches: ["listening/exam-player-live-qa-20261229"]
+    paths: [".github/workflows/listening-exam-player-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/exam-player-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+            toeic
+            common-test
+            eiken-practice
+          sparse-checkout-cone-mode: true
+      - name: Run isolated browser regression
+        shell: bash
+        run: |
+          set -eu
+          google-chrome --version
+          git rev-parse HEAD
+          git hash-object dictation/dictation.js
+          test "$(git hash-object dictation/dictation.js)" = "0cd54842d2566e5b90932acee042a1ffc0c685ae"
+          test "$(git hash-object assets/listening-controls.js)" = "e876ad77ad13bd2a1a3f5bb673e27c06e0a0869a"
+          test "$(git hash-object assets/exam-listening-controls.js)" = "3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd"
+          test "$(git hash-object common-test/q1a/listening-controls.js)" = "452789e3c3db8e2937074527eed0572f0f5a3181"
+          git ls-files '*.html' | xargs -r grep -lE 'src="[^"]*(dictation\.js|listening-controls\.js)(\?|")' > "$RUNNER_TEMP/listening-entrypoints.txt" || true
+          echo "Listening control entrypoints (sparse checkout):"
+          cat "$RUNNER_TEMP/listening-entrypoints.txt"
+          python -m venv "$RUNNER_TEMP/listening-qa"
+          "$RUNNER_TEMP/listening-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/listening-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import re
+          BASE = "https://alphaenglishlab.github.io/website"
+          import hashlib,urllib.request,time,concurrent.futures
+          expected={"common-test/q1a/continuous.html":"6a8343581a9a84149c57c34fc2ec9710a98b704c","common-test/q1a/dictation.html":"181192638481be8f1129c9ac1d721718e715e16a","common-test/q1a/q1.html":"47febd1d0dfa37418f097588adfdd06dc0bf232c","common-test/q1a/q2.html":"ead07c1083cd10e518fcf6e22d59f6f70d80527a","common-test/q1a/q3.html":"f4d972065ea226463c074070e41b0a48733ed12d","common-test/q1a/q4.html":"e81b3efc90a8fb8f74686370ecd026264ad3d35f","dictation/practice.html":"1f097c29b137fa23959326e93c047de90b69881a","eiken-practice/grade2/part1/index.html":"b4f4d6c188592f43a187a7884d1da61b2cacda2c","eiken-practice/grade2/part1/q02.html":"7baec7ce38f97692889d5e925e4295628bbcebce","eiken-practice/grade2/part1/q03.html":"c07e174ca36c797acda77718883e9a346f315f9e","eiken-practice/grade2/part1/q04.html":"2cfa0fcc2a5e3ade77030bfbb021c25bb932a32e","eiken-practice/grade2/part2/index.html":"9aca5c51700a426269a8c4638fb5abd9a6e7e6e4","eiken-practice/grade2/part2/q02.html":"32ce9eb07e166ad023ce58e7a37c962b246cabbb","eiken-practice/grade2/part2/q03.html":"ccbf8a36b28af303b759a907d25b55cc801991be","eiken-practice/grade2/part2/q04.html":"afc5ef1d12e5a54dc0a765a5fd741f20c1036944","eiken-practice/grade3/part3/index.html":"e2440c3b44cf377d9e0b0c1ee97f451b04804c4c","eiken-practice/grade4/part3/index.html":"b8934d8ab639ce2fbbbb9ef5fd64874f272ff637","eiken-practice/pre2/part3/index.html":"0122281fa397efbb9f76288df8594a1e6c67db02","eiken-practice/pre2/part3/q02.html":"7cf4f521d04ceff6b8ca461b6a588e3f555a8523","eiken-practice/pre2/part3/q03.html":"5064820f83644e585e33c7d6581d41cfcde0050a","eiken-practice/pre2/part3/q04.html":"8f20a9b5faeab9929e6c710a14221ff515060d3c","toeic/dictation/part2/no07.html":"040eb021b352fa60e99cda34b60fc90f6593f6a9","toeic/dictation/part2/no08.html":"46ec88efcff8a99f7d68011d744aa619c01c8390","toeic/dictation/part2/no09.html":"665a46b4c3e6e6bdae29c0ac049a11d6a5020c7d","toeic/dictation/part2/no10.html":"4b4a8d27c5cda1ab5239b609beecd9e45e4989da","toeic/dictation/part2/no11.html":"5335bb08ca8827223f445e742155cfe00b5637c9","toeic/dictation/part2/no12.html":"b0fdc79fea9dd223e3141f154d841c403f326c96","toeic/part2/no07.html":"cb9a72bb7ae745fc3c4e4baffca131c8656e1efd","toeic/part2/no08.html":"e91be94a1fcfb39489676d21b1f9e25efca9afdc","toeic/part2/no09.html":"acf578dfbb37ca9664ad2bc458e80c591606e26e","toeic/part2/no10.html":"9cecf63064264916d4ba3ba19610c9533dcec8bf","toeic/part2/no11.html":"4f76c0b69b1de3418977cf65c06fc04be7795b35","toeic/part2/no17.html":"7958f2340f54d5275e03196a2d99681ca0db5de3","toeic/part3/index.html":"4ce1eb89e29738f23b307083e039616f96c3f254","toeic/part4/index.html":"c8fa877d309c1eee673c39974ef3efde76b8877a","toeic/part4/second/index.html":"78ee81314693ae421faada82c7294f0b0af5ab7f","assets/exam-listening-controls.js?v=pause-rate-20261229":"3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd","assets/listening-controls.js":"e876ad77ad13bd2a1a3f5bb673e27c06e0a0869a","common-test/q1a/listening-controls.js?v=pause-rate-20261229":"452789e3c3db8e2937074527eed0572f0f5a3181"}
+          def same(pair):
+              path,sha=pair
+              try:
+                  data=urllib.request.urlopen(urllib.request.Request(BASE+"/"+path,headers={"Cache-Control":"no-cache"}),timeout=15).read()
+                  return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==sha
+              except Exception:
+                  return False
+          deadline=time.monotonic()+240
+          while True:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                  flags=list(pool.map(same,expected.items()))
+              if all(flags): break
+              if time.monotonic()>deadline: raise RuntimeError("Deployed hash mismatch: "+str([k for k,v in zip(expected,flags) if not v]))
+              time.sleep(10)
+          print("PASS live exact 39 published HTML/JS blobs",flush=True)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome:",browser.version)
+              for width in (360,1280):
+                  ctx=browser.new_context(viewport={"width":width,"height":900})
+                  # Testing owner public courseware only; other requests blocked.
+                  ctx.route("**/*", lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+"/dictation/practice.html?grade=2")
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  expect(page.locator("#blank-1")).to_be_empty()
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：0%")
+                  expect(page.locator("#notice")).to_be_empty()
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("1回")
+                  ans=["few people who worked full time could attend","asked the current students about their schedules","instead of replacing the original program"]
+                  for i,v in enumerate(ans,1): page.locator(f"#blank-{i}").fill(v)
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.get_by_role("button",name="第1部・第4問").click()
+                  page.get_by_role("button",name="第2部・第3問").click()
+                  for i,v in enumerate(ans,1): expect(page.locator(f"#blank-{i}")).to_have_value(v)
+                  expect(page.locator("#score")).to_have_text("一致度：100%")
+                  expect(page.locator("#translation")).to_be_visible()
+                  expect(page.locator("#record")).to_contain_text("2回")
+                  page.locator("#blank-2").fill("asked the current students about their plans")
+                  expect(page.locator("#score")).to_contain_text("もう一度採点")
+                  page.locator("#grade").click()
+                  expect(page.locator("#score")).to_have_text("一致度：95%")
+                  expect(page.locator("#record")).to_contain_text("3回")
+                  expect(page.locator("#record")).to_contain_text("100%")
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+                  print(f"PASS {width}px: blank, translation, grading, selection round trip, editing, best score, layout")
+                  ctx.close()
+
+              # All currently published dictation items, each in a fresh browser context.
+              for level, count in (("3",4),("pre2",1),("2",3)):
+                  ctx=browser.new_context(viewport={"width":360,"height":900})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+"/dictation/practice.html?grade="+level)
+                  picker=page.locator("#question-picker button")
+                  expect(picker).to_have_count(count)
+                  # Public answer data is the same source used by the actual grader.
+                  items=page.evaluate("window.AlphaDictation.filter(x=>x.level==="+repr(level)+" && x.id!=='pre1-p2-01')")
+                  assert len(items)==count
+                  for i,item in enumerate(items):
+                      picker.nth(i).click()
+                      fields=page.locator("#cloze-passage input")
+                      expected=[item["text"][b["start"]:b["end"]] for b in item["blanks"]]
+                      expect(fields).to_have_count(len(expected))
+                      page.locator("#grade").click()
+                      expect(page.locator("#score")).to_have_text("一致度：0%")
+                      expect(page.locator("#translation")).to_be_visible()
+                      for n,ans in enumerate(expected): fields.nth(n).fill(ans)
+                      page.locator("#grade").click()
+                      expect(page.locator("#score")).to_have_text("一致度：100%")
+                      if count>1:
+                          picker.nth((i+1)%count).click()
+                          picker.nth(i).click()
+                          for n,ans in enumerate(expected): expect(fields.nth(n)).to_have_value(ans)
+                          expect(page.locator("#score")).to_have_text("一致度：100%")
+                          expect(page.locator("#translation")).to_be_visible()
+                          expect(page.locator("#record")).to_contain_text("2回")
+                      print("PASS dictation",item["id"])
+                  ctx.close()
+              ctx=browser.new_context(viewport={"width":360,"height":900})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+              page=ctx.new_page()
+              page.goto(BASE+"/toeic/part2/no07.html")
+              player=page.locator("#audio")
+              play=page.locator("#play")
+              rate=page.locator(".lc-rate")
+              play.click()
+              expect(page.locator("#opts")).to_be_enabled(timeout=12000)
+              page.locator("input[name=pick][value=A]").check()
+              expect(page.locator("#grade")).to_be_enabled(timeout=45000)
+              page.locator("#grade").click()
+              expect(page.locator("#review")).to_be_visible()
+              score=page.locator("#score").inner_text()
+              page.locator(".listening-controls summary").click()
+              for before,after in (("1.15","0.85"),("0.85","1.15")):
+                  rate.select_option(before)
+                  play.click()
+                  page.wait_for_function("!document.querySelector('#audio').paused")
+                  play.click()
+                  rate.select_option(after)
+                  page.wait_for_timeout(500)
+                  expect(rate).to_have_value(after)
+                  assert player.evaluate("a => a.paused"), "pause not preserved"
+                  assert abs(player.evaluate("a => a.playbackRate")-float(after))<0.001
+                  assert page.locator("#score").inner_text()==score
+                  print("PASS TOEIC pause and rate",before,after)
+              ctx.close()
+
+              # Latest-main player pages: actual audio natural end before submitting.
+              for path,play_id,radio_values,submit_selector in (
+                  ("/toeic/part3/index.html","start",[("q1","1"),("q2","3"),("q3","0")],"button[type=submit]"),
+                  ("/toeic/part4/second/index.html","broadcast",[("q89","2"),("q90","2"),("q91","1")],"button[type=submit]"),
+              ):
+                  ctx=browser.new_context(viewport={"width":360,"height":900})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(BASE+path)
+                  player=page.locator("#audio")
+                  play=page.locator("#"+play_id)
+                  rate=page.locator(".lc-rate")
+                  play.click()
+                  page.wait_for_function("!document.querySelector('#audio').paused",timeout=12000)
+                  # Each question's first choice selected by role, not prepended to any public result.
+                  groups=page.locator("input[type=radio]").evaluate_all("(els) => [...new Set(els.map(e=>e.name))]")
+                  assert len(groups)==3
+                  for name in groups: page.locator("input[type=radio][name='"+name+"']").first.check()
+                  page.wait_for_function("document.querySelector('#audio').ended",timeout=110000)
+                  page.get_by_role("button",name="採点する").click()
+                  expect(page.locator("#review")).to_be_visible()
+                  page.locator(".listening-controls summary").click()
+                  rate.select_option("1.15")
+                  play.click()
+                  page.wait_for_function("!document.querySelector('#audio').paused")
+                  play.click()
+                  rate.select_option("0.85")
+                  page.wait_for_timeout(500)
+                  expect(rate).to_have_value("0.85")
+                  assert player.evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                  expect(page.locator("#review")).to_be_visible()
+                  v=page.locator(".listening-volume input")
+                  v.press("End")
+                  expect(v).to_have_value("150")
+                  expect(page.locator(".listening-volume output")).to_have_text("150%")
+                  print("PASS real latest-main TOEIC review and volume",path)
+                  ctx.close()
+              ctx=browser.new_context(viewport={"width":360,"height":900})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+              page=ctx.new_page()
+              page.goto(BASE+"/common-test/q1a/dictation.html")
+              player=page.locator("#audio")
+              page.locator("#play").click()
+              page.wait_for_function("!document.querySelector('#audio').paused",timeout=12000)
+              page.locator(".listening-controls summary").click()
+              page.locator(".lc-rate").select_option("1.15")
+              page.locator("#play").click()
+              page.locator(".lc-rate").select_option("0.85")
+              page.wait_for_timeout(500)
+              expect(page.locator(".lc-rate")).to_have_value("0.85")
+              assert player.evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+              page.locator(".listening-volume input").press("End")
+              expect(page.locator(".listening-volume output")).to_have_text("150%")
+              page.locator("#grade").click()
+              expect(page.locator("#score")).to_contain_text("0")
+              print("PASS real latest-main Common Test dictation pause/rate/volume/empty grade")
+              ctx.close()
+              # Every migrated exam page must actually load the versioned control and start playback at 1x.
+              paths=["common-test/q1a/continuous.html","common-test/q1a/dictation.html","common-test/q1a/q1.html","common-test/q1a/q2.html","common-test/q1a/q3.html","common-test/q1a/q4.html","dictation/practice.html","eiken-practice/grade2/part1/index.html","eiken-practice/grade2/part1/q02.html","eiken-practice/grade2/part1/q03.html","eiken-practice/grade2/part1/q04.html","eiken-practice/grade2/part2/index.html","eiken-practice/grade2/part2/q02.html","eiken-practice/grade2/part2/q03.html","eiken-practice/grade2/part2/q04.html","eiken-practice/grade3/part3/index.html","eiken-practice/grade4/part3/index.html","eiken-practice/pre2/part3/index.html","eiken-practice/pre2/part3/q02.html","eiken-practice/pre2/part3/q03.html","eiken-practice/pre2/part3/q04.html","toeic/dictation/part2/no07.html","toeic/dictation/part2/no08.html","toeic/dictation/part2/no09.html","toeic/dictation/part2/no10.html","toeic/dictation/part2/no11.html","toeic/dictation/part2/no12.html","toeic/part2/no07.html","toeic/part2/no08.html","toeic/part2/no09.html","toeic/part2/no10.html","toeic/part2/no11.html","toeic/part2/no17.html","toeic/part3/index.html","toeic/part4/index.html","toeic/part4/second/index.html"]
+              for path in paths:
+                  ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+                  page=ctx.new_page()
+                  with page.expect_response(lambda r: "listening-controls.js?v=pause-rate-20261229" in r.url and r.ok):
+                      page.goto(BASE+"/"+path+("?grade=2" if path=="dictation/practice.html" else ""))
+                  expect(page.locator(".listening-controls")).to_have_count(1)
+                  player=page.locator("audio[data-listening-controls]")
+                  assert player.evaluate("a=>a.paused && Math.abs(a.playbackRate-1)<.001")
+                  start=player.evaluate("a=>(a.dataset.listeningStart || a.dataset.listeningPlay || '').split(/\\s+/)[0]")
+                  assert start
+                  page.locator("#"+start).tap()
+                  page.wait_for_function("document.querySelector('audio[data-listening-controls]').currentTime > .12 && !document.querySelector('audio[data-listening-controls]').paused",timeout=12000)
+                  assert abs(player.evaluate("a=>a.playbackRate")-1)<.001
+                  print("PASS touch start/default version",path,flush=True)
+                  ctx.close()
+              # Eiken review separate replay mode: natural end and submit, then stop/rate in both directions.
+              ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+              page=ctx.new_page()
+              page.goto(BASE+"/eiken-practice/grade2/part1/q02.html")
+              player=page.locator("#audio")
+              page.locator("#start").tap()
+              page.wait_for_function("!document.querySelector('#audio').paused")
+              page.locator("input[name=ans]").first.check()
+              page.wait_for_function("document.querySelector('#audio').ended",timeout=110000)
+              expect(page.locator("#check")).to_be_enabled(timeout=15000)
+              page.locator("#check").tap()
+              expect(page.locator("#review")).to_be_visible()
+              page.locator(".listening-controls summary").tap()
+              replay=page.locator(".lc-review")
+              rate=page.locator(".lc-rate")
+              for bef,aft in (("1.15","0.85"),("0.85","1.15")):
+                  rate.select_option(bef)
+                  replay.tap()
+                  page.wait_for_function("!document.querySelector('#audio').paused")
+                  replay.tap()
+                  rate.select_option(aft)
+                  page.wait_for_timeout(500)
+                  expect(rate).to_have_value(aft)
+                  assert player.evaluate("a=>a.paused")
+                  assert abs(player.evaluate("a=>a.playbackRate")-float(aft))<.001
+                  expect(page.locator("#review")).to_be_visible()
+              print("PASS Eiken separate review stop/rate touch")
+              ctx.close()
+              browser.close()
+          PY
