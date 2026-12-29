@@ -1,0 +1,190 @@
+name: TOEIC P3 and P4 first-set historical grade live browser regression
+on:
+  push:
+    branches: ["listening/toeic-p34-fresh-history-live-qa-20261229"]
+    paths: [".github/workflows/listening-toeic-p34-fresh-history-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-p34-fresh-history-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            toeic
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/part3/app.js)" = "83f61f5c503abdc34c869247cea4ad6268ccf09c"
+          test "$(git hash-object toeic/part3/playback.js)" = "d53ca9020b28dc4c18662d4147cf0483820891b3"
+          test "$(git hash-object toeic/part3/index.html)" = "cb0dba4a20dd19e3a722ce87a951483c48e4120c"
+          test "$(git hash-object toeic/part4/index.html)" = "748117fa0020cb558879774e382dd022043b00a0"
+          python -m venv "$RUNNER_TEMP/history-qa"
+          "$RUNNER_TEMP/history-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/history-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          import hashlib,time,urllib.request
+          BASE="https://alphaenglishlab.github.io/website"
+          expected={"toeic/part3/app.js":"83f61f5c503abdc34c869247cea4ad6268ccf09c","toeic/part3/playback.js":"d53ca9020b28dc4c18662d4147cf0483820891b3","toeic/part3/index.html":"cb0dba4a20dd19e3a722ce87a951483c48e4120c","toeic/part4/index.html":"748117fa0020cb558879774e382dd022043b00a0","assets/exam-listening-controls.js":"3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd"}
+          for _ in range(30):
+              bad=[]
+              for filename,sha in expected.items():
+                  query="?v=pause-rate-20261229" if filename.startswith("assets/") else "?v=history-entry-20261229" if filename.endswith(".js") else ""
+                  try:
+                      req=urllib.request.Request(BASE+"/"+filename+query,headers={"Cache-Control":"no-cache"})
+                      with urllib.request.urlopen(req,timeout=15) as r: data=r.read()
+                      actual=hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+                      if actual!=sha: bad.append(filename)
+                  except Exception: bad.append(filename)
+              if not bad: break
+              print("Waiting for exact deployed versions:",bad,flush=True)
+              time.sleep(15)
+          assert not bad,bad
+          print("PASS all",len(expected),"deployed Git blob hashes",flush=True)
+          STATE="history.state?.alphaToeicP34GradeV1"
+          async def prepare(browser,p):
+              ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+              await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+              return ctx
+          async def fresh(page):
+              await expect(page.locator("#review")).to_be_hidden()
+              await expect(page.locator("#start")).to_be_enabled()
+              await expect(page.locator("form button[type=submit]")).to_be_disabled()
+              await expect(page.locator("form [role=status]")).to_have_text("")
+              assert not await page.evaluate(STATE)
+              assert await page.locator("#audio").evaluate("a=>a.paused")
+          async def choice(page,i,val):
+              await page.locator("form fieldset").nth(i).locator(f"input[value='{val}']").check()
+          async def grade(page,selected):
+              await page.locator("form button[type=submit]").tap()
+              record=await page.evaluate(STATE)
+              assert record and record["choices"]==selected,record
+              return record
+          async def verify(page,keys,selected,record):
+              score=sum(a==b for a,b in zip(keys,selected))
+              attempted=sum(x is not None for x in selected)
+              await expect(page.locator("form [role=status]")).to_have_text(f"正解：{score}/{attempted}問（全3問）")
+              for i,val in enumerate(selected):
+                  group=page.locator("form fieldset").nth(i)
+                  if val is None:
+                      assert not await group.locator("input:checked").count()
+                      await expect(group.locator(".result")).to_be_hidden()
+                  else:
+                      await expect(group.locator(f"input[value='{val}']")).to_be_checked()
+                      await expect(group.locator(".result")).to_have_text("正解です。" if val==keys[i] else "不正解です。正解："+chr(65+int(keys[i])))
+                      await expect(group.locator(".result")).to_be_visible()
+              if attempted==3:
+                  await expect(page.locator("#review")).to_be_visible()
+                  await expect(page.locator("#start")).to_be_enabled()
+                  await expect(page.locator("#start")).to_have_text("聞き直す")
+              else:
+                  await expect(page.locator("#review")).to_be_hidden()
+                  await expect(page.locator("#start")).to_be_disabled()
+              await expect(page.locator("form button[type=submit]")).to_be_enabled()
+              await expect(page.locator("#play-status")).to_have_text("放送が終了しました。採点できます。")
+              assert await page.locator("#audio").evaluate("a=>a.paused")
+              assert record==await page.evaluate(STATE)
+          async def invalidated(page):
+              assert not await page.evaluate(STATE)
+              await expect(page.locator("form [role=status]")).to_have_text("")
+              await expect(page.locator("#review")).to_be_hidden()
+              assert await page.locator("form .result").evaluate_all("a=>a.every(e=>e.hidden)")
+          async def run():
+              async with async_playwright() as p:
+                  async def item(browser,part,full,cached):
+                      ctx=await prepare(browser,p)
+                      page=await ctx.new_page()
+                      url=BASE+f"/toeic/part{part}/index.html"
+                      next_url=BASE+f"/toeic/part{7-part}/index.html"
+                      try:
+                          async with page.expect_response(lambda r:"app.js?v=history-entry-20261229" in r.url and r.ok):
+                              async with page.expect_response(lambda r:"playback.js?v=history-entry-20261229" in r.url and r.ok):
+                                  await page.goto(url)
+                          await fresh(page)
+                          keys=await page.locator("form fieldset").evaluate_all("a=>a.map(e=>e.dataset.key)")
+                          selected=[keys[0],str((int(keys[1])+1)%4) if full else None,keys[2] if full else str((int(keys[2])+1)%4)]
+                          await page.locator("#start").tap()
+                          await page.wait_for_function("!document.querySelector('#audio').paused")
+                          for i,val in enumerate(selected):
+                              if val is not None: await choice(page,i,val)
+                          await page.wait_for_function("document.querySelector('#audio').ended",timeout=120000)
+                          await expect(page.locator("form button[type=submit]")).to_be_enabled()
+                          record=await grade(page,selected)
+                          await verify(page,keys,selected,record)
+                          if cached:
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator(".listening-volume input").fill("80")
+                          await page.goto(next_url)
+                          await fresh(page)
+                          if cached:
+                              await page.evaluate("setTimeout(()=>history.back(),50)")
+                              await expect(page).to_have_url(url)
+                              await page.wait_for_timeout(800)
+                              assert True in await page.evaluate("window.__historyShows")
+                          else:
+                              await page.go_back(wait_until="domcontentloaded")
+                              await expect(page).to_have_url(url)
+                              await page.wait_for_function("window.__historyShows.length>0")
+                              assert await page.evaluate("performance.getEntriesByType('navigation')[0].type")=="back_forward"
+                              assert await page.evaluate("window.__historyShows")==[False]
+                          await verify(page,keys,selected,record)
+                          if cached:
+                              await expect(page.locator(".lc-rate")).to_have_value("1.15")
+                              await expect(page.locator(".listening-volume output")).to_have_text("80%")
+                              assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-1.15)<.001")
+                          else:
+                              if not full:
+                                  selected[1]=keys[1]
+                                  await choice(page,1,selected[1])
+                                  await invalidated(page)
+                                  record=await grade(page,selected)
+                                  await verify(page,keys,selected,record)
+                              # Full restoration unlocks review without starting it automatically.
+                              await page.locator("#start").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator("#start").tap()
+                              await page.locator(".lc-rate").select_option("0.85")
+                              await page.wait_for_timeout(600)
+                              assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                              await verify(page,keys,selected,record)
+                              # Reload of a graded entry must not revive its grade, then original entry via fresh Back also stays cleared.
+                              if full:
+                                  await page.reload()
+                                  await fresh(page)
+                                  await page.goto(next_url)
+                                  await page.goto(url)
+                                  await fresh(page)
+                              else:
+                                  selected[0]=str((int(keys[0])+1)%4)
+                                  await choice(page,0,selected[0])
+                                  await invalidated(page)
+                                  await page.goto(next_url)
+                                  await page.go_back(wait_until="domcontentloaded")
+                                  await fresh(page)
+                                  await page.goto(next_url)
+                                  await page.goto(url)
+                                  await fresh(page)
+                          print("PASS",f"P{part}","full" if full else "partial","BFCache" if cached else "fresh history + review + reload/new or edit",flush=True)
+                      finally:
+                          await ctx.close()
+                  for cached in (False,True):
+                      args={"ignore_default_args":["--disable-back-forward-cache"]} if cached else {"args":["--disable-back-forward-cache"]}
+                      browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,**args)
+                      print("Chrome",browser.version,"cached",cached,flush=True)
+                      cases=[(part,full) for part in (3,4) for full in (True,False)]
+                      results=await asyncio.gather(*(item(browser,part,full,cached) for part,full in cases),return_exceptions=True)
+                      for case,res in zip(cases,results):
+                          if isinstance(res,BaseException):print("FAIL",case,repr(res),flush=True)
+                      await browser.close()
+                      assert not any(isinstance(res,BaseException) for res in results),results
+          asyncio.run(run())
+          PY
