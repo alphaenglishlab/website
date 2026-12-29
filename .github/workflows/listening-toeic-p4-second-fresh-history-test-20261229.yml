@@ -1,0 +1,136 @@
+name: TOEIC Part4 second history entry browser regression
+on:
+  push:
+    branches: ["listening/toeic-p4-second-fresh-history-test-20261229"]
+    paths: [".github/workflows/listening-toeic-p4-second-fresh-history-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-p4-second-fresh-history-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            toeic
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/part4/second/stage.js)" = "bc9697c95daccba47d7ed082dc113ef5f1ffe0a8"
+          test "$(git hash-object toeic/part4/second/index.html)" = "279994e76c570069ccf0ad949d230c18aa7d77be"
+          python -m venv "$RUNNER_TEMP/p4s-history"
+          "$RUNNER_TEMP/p4s-history/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/history-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/p4s-history/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          BASE="http://127.0.0.1:8765/"
+          URL=BASE+"toeic/part4/second/index.html"
+          NEXT=BASE+"toeic/practice/index.html"
+          async def run():
+              async with async_playwright() as p:
+                  fresh=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  cache=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
+                  async def case(choices,cached=False,edit=False,invalid=False):
+                      ctx=await (cache if cached else fresh).new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                      await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE) else r.abort())
+                      await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                      page=await ctx.new_page()
+                      try:
+                          async with page.expect_response(lambda r:"stage.js?v=history-entry-20261229" in r.url and r.ok):
+                              await page.goto(URL)
+                          grade=page.locator("form button")
+                          await expect(grade).to_be_disabled()
+                          await page.locator("#broadcast").tap()
+                          await page.wait_for_function("!document.querySelector('#audio').paused")
+                          await expect(grade).to_be_disabled()
+                          for i,v in enumerate(choices,89):
+                              await page.locator(f'input[name=q{i}][value="{v}"]').check()
+                          await page.wait_for_function("document.querySelector('#audio').ended",timeout=150000)
+                          await expect(grade).to_be_enabled()
+                          if choices[0]=="2" and not cached:
+                              await page.evaluate("document.querySelector('input[name=q91]:checked').checked=false")
+                              await grade.tap()
+                              await expect(page.locator("form [role=status]")).to_have_text("全3問に答えてください。")
+                              await expect(page.locator("#review")).to_be_hidden()
+                              assert await page.evaluate("!history.state || !history.state.alphaToeicP4SecondGradeV1")
+                              await page.locator(f'input[name=q91][value="{choices[2]}"]').check()
+                          await grade.tap()
+                          await expect(page.locator("#review")).to_be_visible()
+                          score=await page.locator("form [role=status]").inner_text()
+                          expected=sum(x==y for x,y in zip(choices,["2","3","1"]))
+                          assert score==f"{expected} / 3 問正解",(score,choices)
+                          snapshot=await page.evaluate("history.state.alphaToeicP4SecondGradeV1")
+                          assert snapshot["choices"]==choices
+                          if edit:
+                              await page.locator('input[name=q89][value="4"]').check()
+                              await expect(page.locator("#review")).to_be_hidden()
+                              assert await page.evaluate("!history.state||!history.state.alphaToeicP4SecondGradeV1")
+                          if invalid:
+                              await page.evaluate("history.replaceState({...history.state,alphaToeicP4SecondGradeV1:{...history.state.alphaToeicP4SecondGradeV1,choices:['x','3','1']}},'')")
+                          if cached:
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator(".listening-volume input").fill("80")
+                          await page.locator('a[href="../../practice/"]').first.tap()
+                          await expect(page).to_have_url(NEXT.replace("index.html",""))
+                          if cached:
+                              await page.evaluate("setTimeout(()=>history.back(),50)")
+                          else: await page.go_back(wait_until="domcontentloaded")
+                          await expect(page).to_have_url(URL)
+                          await page.wait_for_timeout(700)
+                          shows=await page.evaluate("window.__historyShows")
+                          assert (True in shows)==cached
+                          if not cached: assert await page.evaluate("performance.getEntriesByType('navigation')[0].type")=="back_forward"
+                          if edit or invalid:
+                              await expect(page.locator("#review")).to_be_hidden()
+                              await expect(grade).to_be_disabled()
+                              assert await page.evaluate("!history.state||!history.state.alphaToeicP4SecondGradeV1")
+                              print("PASS invalidated entry",edit,invalid,flush=True)
+                              return
+                          await expect(page.locator("#review")).to_be_visible()
+                          await expect(page.locator("form [role=status]")).to_have_text(score)
+                          await expect(grade).to_be_enabled()
+                          assert await page.evaluate("window.broadcastFinished===true")
+                          assert await page.locator("#audio").evaluate("a=>a.paused")
+                          assert snapshot==await page.evaluate("history.state.alphaToeicP4SecondGradeV1")
+                          for i,v in enumerate(choices,89):
+                              await expect(page.locator(f'input[name=q{i}][value="{v}"]')).to_be_checked()
+                          if cached:
+                              await expect(page.locator(".lc-rate")).to_have_value("1.15")
+                              await expect(page.locator(".listening-volume output")).to_have_text("80%")
+                          else:
+                              await page.locator("#broadcast").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator("#broadcast").tap()
+                              await page.locator(".lc-rate").select_option("0.85")
+                              await page.wait_for_timeout(500)
+                              assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                              await expect(page.locator("form [role=status]")).to_have_text(score)
+                              await page.locator('input[name=q89][value="4"]').check()
+                              await expect(page.locator("#review")).to_be_hidden()
+                              assert await page.evaluate("!history.state||!history.state.alphaToeicP4SecondGradeV1")
+                              await expect(grade).to_be_enabled()
+                              await grade.tap()
+                              await expect(page.locator("#review")).to_be_visible()
+                          await page.reload()
+                          await expect(page.locator("#review")).to_be_hidden()
+                          await expect(grade).to_be_disabled()
+                          assert await page.evaluate("!history.state||!history.state.alphaToeicP4SecondGradeV1")
+                          await page.goto(NEXT)
+                          await page.goto(URL)
+                          await expect(page.locator("#review")).to_be_hidden()
+                          print("PASS",choices,"cached",cached,"score",score,flush=True)
+                      finally: await ctx.close()
+                  await asyncio.gather(case(["2","3","1"]),case(["1","2","3"]),case(["2","3","1"],cached=True),case(["2","3","1"],edit=True),case(["2","3","1"],invalid=True))
+                  await fresh.close()
+                  await cache.close()
+          asyncio.run(run())
+          PY
