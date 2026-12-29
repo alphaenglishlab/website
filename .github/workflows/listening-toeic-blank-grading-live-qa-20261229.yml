@@ -1,0 +1,82 @@
+name: Published TOEIC dictation blank grading QA
+on:
+  push:
+    branches: ["listening/toeic-blank-grading-live-qa-20261229"]
+    paths: [".github/workflows/listening-toeic-blank-grading-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-blank-grading-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic
+            assets
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/dictation/part2/dictation.js)" = "6f35543b0b1c0bacabebdcce4decbe108cc3e929"
+          python -m venv "$RUNNER_TEMP/toeic-qa"
+          "$RUNNER_TEMP/toeic-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/toeic-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          base="https://alphaenglishlab.github.io/website"
+          import hashlib,urllib.request,time,concurrent.futures
+          expected={"toeic/dictation/part2/no07.html":"c956cbf09303a4396272aba5b44af86d7d148754","toeic/dictation/part2/no08.html":"3e42adad6c5491b587897db0dfe03f61b12bac79","toeic/dictation/part2/no09.html":"64416e89f18d0929df82fb45f8c136c1f9108f73","toeic/dictation/part2/no10.html":"fc7d4eb023b8cdbd32cc26db5670d26b03163dcd","toeic/dictation/part2/no11.html":"d204f08638abf5ac677a6b1126603e88baa892e5","toeic/dictation/part2/no12.html":"79ad8931ba7373ddcfc6857764333df097d64d8b","toeic/dictation/part2/dictation.js?v=blank-grading-20261229":"6f35543b0b1c0bacabebdcce4decbe108cc3e929","assets/exam-listening-controls.js?v=pause-rate-20261229":"3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd"}
+          def same(pair):
+              path,sha=pair
+              try:
+                  data=urllib.request.urlopen(urllib.request.Request(base+"/"+path,headers={"Cache-Control":"no-cache"}),timeout=15).read()
+                  return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()==sha
+              except Exception:
+                  return False
+          deadline=time.monotonic()+180
+          while True:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                  flags=list(pool.map(same,expected.items()))
+              if all(flags): break
+              if time.monotonic()>deadline: raise RuntimeError("Published hash mismatch")
+              time.sleep(10)
+          print("PASS live exact TOEIC grading and player hashes",flush=True)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome",browser.version)
+              for num in range(7,13):
+                  ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                  page=ctx.new_page()
+                  with page.expect_response(lambda r: "dictation.js?v=blank-grading-20261229" in r.url and r.ok):
+                      page.goto(f"{base}/toeic/dictation/part2/no{num:02}.html")
+                  assert page.locator('script[src$="exam-listening-controls.js?v=pause-rate-20261229"]').count()==1
+                  fields=page.locator("input[type=text]")
+                  answers=page.evaluate("keys")
+                  assert len(answers)==fields.count() and len(answers)>0
+                  grade=page.locator("form button[type=submit]")
+                  if grade.count()==0: grade=page.get_by_role("button",name="採点する")
+                  score=page.locator("form .result")
+                  grade.tap()
+                  expect(score).to_have_text(f"0 / {len(answers)} 正解")
+                  expect(page.locator("#review")).to_be_visible()
+                  for k in range(len(answers)):
+                      expect(fields.nth(k)).to_have_attribute("aria-invalid","true")
+                  for k in range(len(answers)): fields.nth(k).fill("   ")
+                  grade.tap()
+                  expect(score).to_have_text(f"0 / {len(answers)} 正解")
+                  for k,ans in enumerate(answers): fields.nth(k).fill(ans)
+                  grade.tap()
+                  expect(score).to_have_text(f"{len(answers)} / {len(answers)} 正解")
+                  for k in range(len(answers)): expect(fields.nth(k)).to_have_attribute("aria-invalid","false")
+                  fields.nth(0).fill("not the answer")
+                  expect(score).to_contain_text("解答を変更")
+                  grade.tap()
+                  expect(score).to_have_text(f"{len(answers)-1} / {len(answers)} 正解")
+                  expect(fields.nth(0)).to_have_attribute("aria-invalid","true")
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                  print("PASS touch blank whitespace all correct partial edit",num)
+                  ctx.close()
+              browser.close()
+          PY
