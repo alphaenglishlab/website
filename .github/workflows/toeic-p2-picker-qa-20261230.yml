@@ -1,0 +1,61 @@
+name: TOEIC Part 2 six-question navigation QA
+on:
+  push:
+    branches: [listening/toeic-p2-picker-qa-20261230]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/part2
+            assets
+      - name: Browser regression
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m http.server 8212 --bind 127.0.0.1 > /tmp/navqa.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          nums=['07','08','09','10','11','17']
+          base='http://127.0.0.1:8212/toeic/part2/'
+          with sync_playwright() as p:
+            browser=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True)
+            for width in [320,360,1280]:
+              ctx=browser.new_context(viewport={'width':width,'height':900},has_touch=width<500,is_mobile=width<500)
+              page=ctx.new_page()
+              page.goto(base)
+              picker=page.locator('.question-picker')
+              expect(picker.locator('a')).to_have_count(6)
+              assert picker.locator('a').evaluate_all('(els)=>els.map(e=>e.getAttribute("href"))')==['no'+n+'.html' for n in nums]
+              picker.locator('a').first.click()
+              for idx,n in enumerate(nums):
+                expect(page).to_have_url(base+'no'+n+'.html')
+                pane=page.locator('.question-picker')
+                expect(pane.locator('span[aria-current=page]')).to_have_text('第'+str(int(n))+'問')
+                expect(pane.locator('a')).to_have_count(5)
+                assert pane.locator('a').evaluate_all('(els)=>els.map(e=>e.getAttribute("href"))')==['no'+j+'.html' for j in nums if j!=n]
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), (width,n)
+                for a in pane.locator('a').all():
+                  expect(a).to_be_visible()
+                  box=a.bounding_box()
+                  assert box and box['height']>=44 and box['width']>=44, (width,n,box)
+                for other in nums:
+                  if other==n: continue
+                  pane.locator('a[href="no'+other+'.html"]').click()
+                  expect(page).to_have_url(base+'no'+other+'.html')
+                  page.go_back()
+                  expect(page).to_have_url(base+'no'+n+'.html')
+                  expect(page.locator('.question-picker span[aria-current=page]')).to_have_text('第'+str(int(n))+'問')
+                if idx<5: page.locator('.question-next a').click()
+                else:
+                  page.locator('.question-next a').click()
+                  expect(page.locator('.question-picker a')).to_have_count(6)
+                print('PASS',width,n,flush=True)
+              ctx.close()
+            browser.close()
+          PY
