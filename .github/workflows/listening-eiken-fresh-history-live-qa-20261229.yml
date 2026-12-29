@@ -1,0 +1,181 @@
+name: Eiken fresh history live browser regression
+on:
+  push:
+    branches: ["listening/eiken-fresh-history-live-qa-20261229"]
+    paths: [".github/workflows/listening-eiken-fresh-history-live-qa-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/eiken-fresh-history-live-qa-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            eiken-practice
+      - run: |
+          set -eu
+          test "$(git hash-object eiken-practice/grade2/part1/practice.js)" = "6ff6907a4d9c65f308b76ea4805ec65a152ae841"
+          test "$(git hash-object eiken-practice/grade2/part1/index.html)" = "ae6119f6418c8144e47acd89edf2b5a1a29baf90"
+          test "$(git hash-object eiken-practice/grade2/part1/q02.html)" = "d55c34f70de50a2275a4d99bce8f6f2b886dc78b"
+          test "$(git hash-object eiken-practice/grade2/part1/q03.html)" = "1741bdffca9daebf51f86edb107a3c10ee6557a4"
+          test "$(git hash-object eiken-practice/grade2/part1/q04.html)" = "e2f61d82cb00e6623247e6ef38cedfbcbe47c86f"
+          test "$(git hash-object eiken-practice/grade2/part2/practice.js)" = "6ff6907a4d9c65f308b76ea4805ec65a152ae841"
+          test "$(git hash-object eiken-practice/grade2/part2/index.html)" = "4dfa522aa75e00e647d01ff7a08c0936b7a99839"
+          test "$(git hash-object eiken-practice/grade2/part2/q02.html)" = "127c035d11a9a4023a3213f623f04ed17ed2b855"
+          test "$(git hash-object eiken-practice/grade2/part2/q03.html)" = "52646da7c5978f0adae26616964d695329a0310e"
+          test "$(git hash-object eiken-practice/grade2/part2/q04.html)" = "4a33eb08941ec178bed8d69cb08bd7131a9b8910"
+          test "$(git hash-object eiken-practice/grade3/part3/practice.js)" = "6ff6907a4d9c65f308b76ea4805ec65a152ae841"
+          test "$(git hash-object eiken-practice/grade3/part3/index.html)" = "7c23178aad3f011d13bb2a70a6ac9570bffb3528"
+          test "$(git hash-object eiken-practice/grade4/part3/practice.js)" = "6ff6907a4d9c65f308b76ea4805ec65a152ae841"
+          test "$(git hash-object eiken-practice/grade4/part3/index.html)" = "438fbe2175845111d60af677e5330680ee76996d"
+          test "$(git hash-object eiken-practice/pre2/part3/practice.js)" = "6ff6907a4d9c65f308b76ea4805ec65a152ae841"
+          test "$(git hash-object eiken-practice/pre2/part3/index.html)" = "669a28899c1627db2b3ddda3531d3740ab887e07"
+          test "$(git hash-object eiken-practice/pre2/part3/q02.html)" = "eee0356fa532c9103af5dec5193d6c949c1e8030"
+          test "$(git hash-object eiken-practice/pre2/part3/q03.html)" = "501458ac4bdac5ff63bb1be77bcad265aed31268"
+          test "$(git hash-object eiken-practice/pre2/part3/q04.html)" = "e9bdf404c86054f49decbc0eaa1fec94daaa726a"
+          python -m venv "$RUNNER_TEMP/history-qa"
+          "$RUNNER_TEMP/history-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/history-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          import hashlib,time,urllib.request
+          BASE="https://alphaenglishlab.github.io/website"
+          expected={"eiken-practice/grade2/part1/practice.js":"6ff6907a4d9c65f308b76ea4805ec65a152ae841","eiken-practice/grade2/part1/index.html":"ae6119f6418c8144e47acd89edf2b5a1a29baf90","eiken-practice/grade2/part1/q02.html":"d55c34f70de50a2275a4d99bce8f6f2b886dc78b","eiken-practice/grade2/part1/q03.html":"1741bdffca9daebf51f86edb107a3c10ee6557a4","eiken-practice/grade2/part1/q04.html":"e2f61d82cb00e6623247e6ef38cedfbcbe47c86f","eiken-practice/grade2/part2/practice.js":"6ff6907a4d9c65f308b76ea4805ec65a152ae841","eiken-practice/grade2/part2/index.html":"4dfa522aa75e00e647d01ff7a08c0936b7a99839","eiken-practice/grade2/part2/q02.html":"127c035d11a9a4023a3213f623f04ed17ed2b855","eiken-practice/grade2/part2/q03.html":"52646da7c5978f0adae26616964d695329a0310e","eiken-practice/grade2/part2/q04.html":"4a33eb08941ec178bed8d69cb08bd7131a9b8910","eiken-practice/grade3/part3/practice.js":"6ff6907a4d9c65f308b76ea4805ec65a152ae841","eiken-practice/grade3/part3/index.html":"7c23178aad3f011d13bb2a70a6ac9570bffb3528","eiken-practice/grade4/part3/practice.js":"6ff6907a4d9c65f308b76ea4805ec65a152ae841","eiken-practice/grade4/part3/index.html":"438fbe2175845111d60af677e5330680ee76996d","eiken-practice/pre2/part3/practice.js":"6ff6907a4d9c65f308b76ea4805ec65a152ae841","eiken-practice/pre2/part3/index.html":"669a28899c1627db2b3ddda3531d3740ab887e07","eiken-practice/pre2/part3/q02.html":"eee0356fa532c9103af5dec5193d6c949c1e8030","eiken-practice/pre2/part3/q03.html":"501458ac4bdac5ff63bb1be77bcad265aed31268","eiken-practice/pre2/part3/q04.html":"e9bdf404c86054f49decbc0eaa1fec94daaa726a","assets/exam-listening-controls.js":"3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd"}
+          for _ in range(30):
+              bad=[]
+              for filename,sha in expected.items():
+                  query="?v=history-entry-20261229" if filename.endswith("practice.js") else "?v=pause-rate-20261229" if filename.startswith("assets/") else ""
+                  try:
+                      req=urllib.request.Request(BASE+"/"+filename+query,headers={"Cache-Control":"no-cache"})
+                      with urllib.request.urlopen(req,timeout=15) as r: data=r.read()
+                      actual=hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+                      if actual!=sha: bad.append(filename)
+                  except Exception: bad.append(filename)
+              if not bad: break
+              print("Waiting for exact deployed versions:",bad,flush=True)
+              time.sleep(15)
+          assert not bad,bad
+          print("PASS all",len(expected),"deployed Git blob hashes",flush=True)
+          paths=["eiken-practice/grade2/part1/index.html","eiken-practice/grade2/part1/q02.html","eiken-practice/grade2/part1/q03.html","eiken-practice/grade2/part1/q04.html","eiken-practice/grade2/part2/index.html","eiken-practice/grade2/part2/q02.html","eiken-practice/grade2/part2/q03.html","eiken-practice/grade2/part2/q04.html","eiken-practice/grade3/part3/index.html","eiken-practice/grade4/part3/index.html","eiken-practice/pre2/part3/index.html","eiken-practice/pre2/part3/q02.html","eiken-practice/pre2/part3/q03.html","eiken-practice/pre2/part3/q04.html"]
+          STATE="history.state?.alphaEikenGradeV1"
+          async def prepare(browser,p):
+              ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+              await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(BASE+"/") else r.abort())
+              await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+              return ctx
+          async def grade(page,choice):
+              await page.locator("#start").tap()
+              await page.wait_for_function("!document.querySelector('#audio').paused")
+              if choice is not None: await page.locator(f"input[name=ans][value='{choice}']").check()
+              await page.wait_for_function("document.querySelector('#audio').ended",timeout=90000)
+              if choice is not None:
+                  await expect(page.locator("#check")).to_be_enabled()
+                  await page.locator("#check").tap()
+              await expect(page.locator("#review")).to_be_visible(timeout=30000)
+              record=await page.evaluate(STATE)
+              assert record["choice"]==choice and record["auto"]==(choice is None),record
+              return await page.locator("#result").inner_text(),await page.locator("#status").inner_text(),record
+          async def verify_grade(page,choice,score,status,record):
+              await expect(page.locator("#review")).to_be_visible()
+              await expect(page.locator("#result")).to_have_text(score)
+              await expect(page.locator("#status")).to_have_text(status)
+              await expect(page.locator("#time")).to_be_hidden()
+              for ctl in ("#check","#start"): await expect(page.locator(ctl)).to_be_disabled()
+              assert await page.locator("#choices").evaluate("e=>e.disabled")
+              assert await page.locator("input[name=ans]").evaluate_all("a=>a.every(i=>i.matches(':disabled'))")
+              assert await page.locator("#audio").evaluate("a=>a.paused")
+              if choice is not None: await expect(page.locator(f"input[name=ans][value='{choice}']")).to_be_checked()
+              else: assert not await page.locator("input[name=ans]:checked").count()
+              assert record==await page.evaluate(STATE)
+          async def fresh(page):
+              await expect(page.locator("#review")).to_be_hidden()
+              await expect(page.locator("#start")).to_be_enabled()
+              await expect(page.locator("#result")).to_have_text("")
+              assert not await page.evaluate(STATE)
+              assert await page.locator("#audio").evaluate("a=>a.paused")
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  print("Chrome",browser.version,flush=True)
+                  sem=asyncio.Semaphore(5)
+                  async def item(index,path,auto=False):
+                      async with sem:
+                          ctx=await prepare(browser,p)
+                          page=await ctx.new_page()
+                          url=BASE+"/"+path
+                          next_url=BASE+"/"+paths[(index+1)%len(paths)]
+                          try:
+                              async with page.expect_response(lambda r:"practice.js?v=history-entry-20261229" in r.url and r.ok):
+                                  await page.goto(url)
+                              await fresh(page)
+                              key=await page.locator("#quiz").get_attribute("data-key")
+                              choices=await page.locator("input[name=ans]").evaluate_all("a=>a.map(i=>i.value)")
+                              choice=None if auto else key if index%2==0 else next(x for x in choices if x!=key)
+                              score,status,record=await grade(page,choice)
+                              expected="未解答です。正解："+str(int(key)+1) if auto else "正解です。" if choice==key else "不正解です。正解："+str(int(key)+1)
+                              assert score==expected,(score,expected)
+                              if path.endswith("grade2/part1/q02.html") and not auto:
+                                  await page.locator('.problem-next a').tap()
+                                  await expect(page).to_have_url(next_url)
+                              else: await page.goto(next_url)
+                              await fresh(page)
+                              await page.go_back(wait_until="domcontentloaded")
+                              await expect(page).to_have_url(url)
+                              assert await page.evaluate("performance.getEntriesByType('navigation')[0].type")=="back_forward"
+                              await page.wait_for_function("window.__historyShows.length>0")
+                              assert await page.evaluate("window.__historyShows")==[False]
+                              await verify_grade(page,choice,score,status,record)
+                              if path.endswith("grade2/part1/q02.html") and not auto:
+                                  await page.locator(".listening-controls summary").tap()
+                                  await page.locator(".lc-review").tap()
+                                  await page.wait_for_function("!document.querySelector('#audio').paused")
+                                  await page.locator(".lc-rate").select_option("1.15")
+                                  await page.locator(".lc-review").tap()
+                                  await page.locator(".lc-rate").select_option("0.85")
+                                  await page.wait_for_timeout(600)
+                                  assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                                  await verify_grade(page,choice,score,status,record)
+                              await page.reload()
+                              await fresh(page)
+                              await page.goto(next_url)
+                              await page.goto(url)
+                              await fresh(page)
+                              print("PASS fresh Back / reload / new visit",path,"auto blank" if auto else "manual",flush=True)
+                          finally:
+                              await ctx.close()
+                  results=await asyncio.gather(*(item(i,x) for i,x in enumerate(paths)),item(0,paths[0],True),return_exceptions=True)
+                  for i,r in enumerate(results):
+                      if isinstance(r,BaseException): print("FAIL",paths[i%len(paths)],repr(r),flush=True)
+                  await browser.close()
+                  assert not any(isinstance(r,BaseException) for r in results),results
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
+                  ctx=await prepare(browser,p)
+                  page=await ctx.new_page()
+                  path="eiken-practice/grade2/part1/q02.html"
+                  url=BASE+"/"+path
+                  await page.goto(url)
+                  score,status,record=await grade(page,"0")
+                  await page.locator(".listening-controls summary").tap()
+                  await page.locator(".lc-rate").select_option("1.15")
+                  await page.locator(".listening-volume input").fill("80")
+                  await page.locator(".problem-next a").tap()
+                  await expect(page).to_have_url(BASE+"/eiken-practice/grade2/part1/q03.html")
+                  await expect(page.locator("#start")).to_be_visible()
+                  await page.evaluate("setTimeout(()=>history.back(),50)")
+                  await expect(page).to_have_url(url)
+                  await page.wait_for_timeout(800)
+                  assert True in await page.evaluate("window.__historyShows")
+                  await verify_grade(page,"0",score,status,record)
+                  await expect(page.locator(".lc-rate")).to_have_value("1.15")
+                  await expect(page.locator(".listening-volume output")).to_have_text("80%")
+                  assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-1.15)<.001")
+                  print("PASS existing BFCache score and controls unchanged",flush=True)
+                  await ctx.close()
+                  await browser.close()
+          asyncio.run(run())
+          PY
