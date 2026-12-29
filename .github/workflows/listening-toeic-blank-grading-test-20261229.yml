@@ -1,0 +1,66 @@
+name: TOEIC dictation blank grading browser QA
+on:
+  push:
+    branches: ["listening/toeic-blank-grading-test-20261229"]
+    paths: [".github/workflows/listening-toeic-blank-grading-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/toeic-blank-grading-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic
+            assets
+      - run: |
+          set -eu
+          test "$(git hash-object toeic/dictation/part2/dictation.js)" = "6f35543b0b1c0bacabebdcce4decbe108cc3e929"
+          python -m venv "$RUNNER_TEMP/toeic-qa"
+          "$RUNNER_TEMP/toeic-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/toeic-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/toeic-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          base="http://127.0.0.1:8765"
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("Chrome",browser.version)
+              for num in range(7,13):
+                  ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                  page=ctx.new_page()
+                  page.goto(f"{base}/toeic/dictation/part2/no{num:02}.html")
+                  fields=page.locator("input[type=text]")
+                  answers=page.evaluate("keys")
+                  assert len(answers)==fields.count() and len(answers)>0
+                  grade=page.locator("form button[type=submit]")
+                  if grade.count()==0: grade=page.get_by_role("button",name="採点する")
+                  score=page.locator("form .result")
+                  grade.tap()
+                  expect(score).to_have_text(f"0 / {len(answers)} 正解")
+                  expect(page.locator("#review")).to_be_visible()
+                  for k in range(len(answers)):
+                      expect(fields.nth(k)).to_have_attribute("aria-invalid","true")
+                      fields.nth(k).fill("   ")
+                  grade.tap()
+                  expect(score).to_have_text(f"0 / {len(answers)} 正解")
+                  for k,ans in enumerate(answers): fields.nth(k).fill(ans)
+                  grade.tap()
+                  expect(score).to_have_text(f"{len(answers)} / {len(answers)} 正解")
+                  for k in range(len(answers)): expect(fields.nth(k)).to_have_attribute("aria-invalid","false")
+                  fields.nth(0).fill("not the answer")
+                  expect(score).to_contain_text("解答を変更")
+                  grade.tap()
+                  expect(score).to_have_text(f"{len(answers)-1} / {len(answers)} 正解")
+                  expect(fields.nth(0)).to_have_attribute("aria-invalid","true")
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                  print("PASS touch blank whitespace all correct partial edit",num)
+                  ctx.close()
+              browser.close()
+          PY
