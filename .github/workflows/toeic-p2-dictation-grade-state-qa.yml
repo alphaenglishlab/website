@@ -47,7 +47,7 @@ jobs:
           async def run():
               async with async_playwright() as p:
                   async def one(browser,i,cached):
-                      ctx=await browser.new_context(**p.devices['Pixel 7'],viewport={'width':360,'height':900})
+                      ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':360,'height':900}))
                       await ctx.add_init_script("window.__shows=[]; addEventListener('pageshow',e=>window.__shows.push(e.persisted))")
                       page=await ctx.new_page(); errors=[]
                       page.on('pageerror',lambda e: errors.append(str(e)))
@@ -78,7 +78,8 @@ jobs:
                           await page.wait_for_timeout(600)
                           assert await page.locator('audio').evaluate('a=>a.paused && Math.abs(a.playbackRate-.85)<.001')
                           await goto_other(page,j)
-                          await page.go_back(wait_until='domcontentloaded')
+                          if cached: await page.evaluate('setTimeout(()=>history.back(),50)')
+                else: await page.go_back(wait_until='domcontentloaded')
                           await expect(page).to_have_url(url(i))
                           await page.wait_for_function('window.__shows.length>0')
                           await result(page,2)
