@@ -1,0 +1,103 @@
+name: Live exam player navigation and seek regression
+on:
+  push:
+    branches: ["listening/exam-player-live-history-20261229"]
+    paths: [".github/workflows/listening-exam-player-live-history-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/exam-player-live-history-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+            toeic
+            common-test
+            eiken-practice
+      - run: |
+          set -eu
+          test "$(git hash-object assets/exam-listening-controls.js)" = "3d8bbe8f51cedfebcda1236cb4f8d7f208b385cd"
+          test "$(git hash-object assets/listening-controls.js)" = "e876ad77ad13bd2a1a3f5bb673e27c06e0a0869a"
+          python -m venv "$RUNNER_TEMP/history-qa"
+          "$RUNNER_TEMP/history-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/history-qa/bin/python" - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          base="https://alphaenglishlab.github.io/website"
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
+              print("Chrome",browser.version)
+              for path, next_path, start, radio, grade_selector, replay_selector in (
+                  ("toeic/part2/no10.html","no11.html","play","input[name=pick]","#grade","#play"),
+                  ("eiken-practice/grade2/part1/q02.html","q03.html","start","input[name=ans]","#check",".lc-review"),
+                  ("toeic/dictation/part2/no10.html","no11.html","play-body",None,None,"#play-body"),
+              ):
+                  ctx=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                  ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                  ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                  page=ctx.new_page()
+                  page.goto(base+"/"+path)
+                  player=page.locator("audio[data-listening-controls]")
+                  page.locator("#"+start).tap()
+                  page.wait_for_function("!document.querySelector('audio[data-listening-controls]').paused")
+                  if radio is not None:
+                      page.locator(radio).first.check()
+                      page.wait_for_function("document.querySelector('audio[data-listening-controls]').ended",timeout=110000)
+                      expect(page.locator(grade_selector)).to_be_enabled(timeout=15000)
+                      page.locator(grade_selector).tap()
+                      expect(page.locator("#review")).to_be_visible()
+                  else:
+                      page.locator("input[type=text]").first.fill("test answer")
+                      page.locator("form button[type=submit]").tap()
+                      expect(page.locator("#review")).to_be_visible()
+                      page.locator("#"+start).tap()
+                  page.locator(".listening-controls summary").tap()
+                  replay=page.locator(replay_selector)
+                  rate=page.locator(".lc-rate")
+                  v=page.locator(".listening-volume input")
+                  if not player.evaluate("a=>a.paused"): replay.tap()
+                  page.wait_for_function("document.querySelector('audio[data-listening-controls]').paused")
+                  rate.select_option("1.15")
+                  v.fill("80")
+                  expect(page.locator(".listening-volume output")).to_have_text("80%")
+                  replay.tap()
+                  page.wait_for_function("!document.querySelector('audio[data-listening-controls]').paused")
+                  # Actual media seeks and rate changes, then stop and change again.
+                  slider=page.locator('input[id$="-seek"]')
+                  expect(slider).to_be_enabled()
+                  slider.press("Home")
+                  slider.press("ArrowRight")
+                  rate.select_option("0.85")
+                  replay.tap()
+                  rate.select_option("1.15")
+                  page.wait_for_timeout(800)
+                  expect(rate).to_have_value("1.15")
+                  assert player.evaluate("a=>a.paused && Math.abs(a.playbackRate-1.15)<.001")
+                  # Navigate through the real link, return using browser history.
+                  page.locator(f'a[href="{next_path}"]').last.tap()
+                  page.wait_for_url("**/"+next_path)
+                  # BFCache restoration need not fire DOMContentLoaded again.
+                  page.evaluate("history.back()")
+                  expect(page).to_have_url(base+"/"+path,timeout=15000)
+                  page.wait_for_timeout(800)
+                  expect(page.locator(".listening-controls")).to_have_count(1)
+                  assert player.evaluate("a=>a.paused")
+                  rate=page.locator(".lc-rate")
+                  v=page.locator(".listening-volume input")
+                  value=v.input_value()
+                  expect(page.locator(".listening-volume output")).to_have_text(value+"%")
+                  assert abs(player.evaluate("a=>a.playbackRate")-float(rate.input_value()))<.001
+                  persisted=page.evaluate("window.__historyShows")
+                  if True in persisted:
+                      expect(v).to_have_value("80")
+                      expect(rate).to_have_value("1.15")
+                      expect(page.locator("#review")).to_be_visible()
+                  print("PASS Back state consistency",path,"pageshow",persisted,"volume",value,"rate",rate.input_value(),flush=True)
+                  ctx.close()
+              browser.close()
+          PY
