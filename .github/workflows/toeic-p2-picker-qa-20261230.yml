@@ -7,7 +7,7 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,11 +18,22 @@ jobs:
       - name: Browser regression
         run: |
           python -m pip install playwright==1.62.0
-          python -m http.server 8212 --bind 127.0.0.1 > /tmp/navqa.log 2>&1 &
           python - <<'PY'
           from playwright.sync_api import sync_playwright, expect
           nums=['07','08','09','10','11','17']
-          base='http://127.0.0.1:8212/toeic/part2/'
+          base='https://alphaenglishlab.github.io/website/toeic/part2/'
+          import hashlib, time, urllib.request
+          expected=["5453e77725bee168befd5bb9add89320e3c78ea2","3826fc18eb43db5be24581b260f71405111e63d9","10da544415833ebd2b2842accb4e9283376fb409","80e894cdaa967f41cf400ccfdd0b526a783376dc","a3d4f0b4d83bd684dd3348a9c8f9f435d959202f"]
+          for attempt in range(35):
+            hashes=[]
+            for n in nums[:5]:
+              req=urllib.request.Request(base+'no'+n+'.html',headers={'Cache-Control':'no-cache'})
+              with urllib.request.urlopen(req,timeout=10) as response: data=response.read()
+              hashes.append(hashlib.sha1(('blob '+str(len(data))+'\\0').encode()+data).hexdigest())
+            if hashes==expected: break
+            time.sleep(5)
+          assert hashes==expected,(hashes,expected)
+          print('PASS all five live Git blob hashes',flush=True)
           with sync_playwright() as p:
             browser=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True)
             for width in [320,360,1280]:
