@@ -5,6 +5,18 @@ const key=String(form.dataset.key), seconds=Number(form.dataset.seconds);
 let playTicket=0;
 let phase='ready', deadline=0, timer=0, marked=null;
 const currentChoice=()=>new FormData(form).get('ans');
+const historyKey='alphaEikenGradeV1';
+const answerInputs=[...form.querySelectorAll('input[name=ans]')];
+const item=JSON.stringify([location.pathname,audio.getAttribute('src'),key,seconds,answerInputs.map(i=>[i.value,i.parentElement.textContent.trim()])]);
+function setHistoryGrade(record){
+ try {
+  const state={...(history.state||{})};
+  if(record) state[historyKey]=record;
+  else if(Object.hasOwn(state,historyKey)) delete state[historyKey];
+  else return;
+  history.replaceState(state,'');
+ }catch{/* history is best-effort; grading still works */}
+}
 function tick(){
  if(phase!=='answering')return;
  const left=Math.max(0,Math.ceil((deadline-performance.now())/1000));
@@ -14,8 +26,13 @@ function tick(){
 function finish(auto){
  if(phase!=='answering')return;
  const selected=marked;
- for(const input of form.querySelectorAll('input[name=ans]'))input.checked=input.value===selected;
- phase='complete';clearInterval(timer);$('time').hidden=true;$('choices').disabled=true;check.disabled=true;
+ renderGrade(selected,auto);
+ setHistoryGrade({item,choice:selected,auto});
+}
+function renderGrade(selected,auto){
+ marked=selected;
+ for(const input of answerInputs)input.checked=input.value===selected;
+ phase='complete';clearInterval(timer);$('time').hidden=true;start.disabled=true;$('choices').disabled=true;check.disabled=true;
  status.textContent=auto?'解答時間が終わりました。':'解答を確定しました。';
  result.textContent=selected===null?'未解答です。正解：'+(Number(key)+1):selected===key?'正解です。':'不正解です。正解：'+(Number(key)+1);
  const review=$('review');if(review)review.hidden=false;
@@ -73,4 +90,13 @@ form.addEventListener('change',()=>{
  marked=currentChoice();result.textContent='';
 });
 document.addEventListener('visibilitychange',tick);
+// Only a completed result from this exact history entry may be restored.
+const prior=history.state?.[historyKey];
+const isHistory=performance.getEntriesByType('navigation')[0]?.type==='back_forward';
+if(isHistory && prior?.item===item && typeof prior.auto==='boolean' &&
+ (answerInputs.some(i=>i.value===prior.choice) || (prior.choice===null&&prior.auto))){
+ renderGrade(prior.choice,prior.auto);
+}else{
+ setHistoryGrade(null);
+}
 })();
