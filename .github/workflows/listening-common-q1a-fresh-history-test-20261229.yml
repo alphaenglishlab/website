@@ -1,0 +1,144 @@
+name: Common Test Q1A completed grade history browser regression
+on:
+  push:
+    branches: ["listening/common-q1a-fresh-history-test-20261229"]
+    paths: [".github/workflows/listening-common-q1a-fresh-history-test-20261229.yml"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/listening/common-q1a-fresh-history-test-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            assets
+            common-test
+      - run: |
+          set -eu
+          test "$(git hash-object common-test/q1a/q1.js)" = "5033dca159ff11079e34bb72c1d85a5fdf48326a"
+          test "$(git hash-object common-test/q1a/q1.html)" = "0a099720e05756cec778e3aec09e78615fb04c7e"
+          test "$(git hash-object common-test/q1a/q2.js)" = "526fbc2a0005d6b11c6c4a624a88b3fea300a6e5"
+          test "$(git hash-object common-test/q1a/q2.html)" = "b54474e99dc0ff97656b2bae0d124039e9fc2dff"
+          test "$(git hash-object common-test/q1a/q3.js)" = "8a7430bf127ee6ab6be9fb0de7d94ddae7bbaa5e"
+          test "$(git hash-object common-test/q1a/q3.html)" = "b362bda5bd98229c9d7f33bd3225b5b274f91a02"
+          test "$(git hash-object common-test/q1a/q4.js)" = "af5efb61f5fd83f3f721c061db281426f4f62639"
+          test "$(git hash-object common-test/q1a/q4.html)" = "c8b748662d202f93e333d8727e56bbc2d517467f"
+          python -m venv "$RUNNER_TEMP/history-qa"
+          "$RUNNER_TEMP/history-qa/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/history-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/history-qa/bin/python" - <<'PY'
+          import asyncio
+          from playwright.async_api import async_playwright,expect
+          BASE="http://127.0.0.1:8765/common-test/q1a/"
+          KEYS={1:"2",2:"4",3:"1",4:"3"}
+          STATE="alphaCommonQ1AGradeV1"
+          async def run():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,args=["--disable-back-forward-cache"])
+                  print("Chrome",browser.version,flush=True)
+                  async def finish(page,n,choice):
+                      await page.locator("#play").tap()
+                      await page.wait_for_function("!document.querySelector('#audio').paused")
+                      if choice: await page.locator(f'input[name=pick][value="{choice}"]').check()
+                      await page.wait_for_function("document.querySelector('#audio').ended",timeout=90000)
+                      if choice:
+                          await expect(page.locator("#grade")).to_be_enabled()
+                          await page.locator("#grade").tap()
+                      await expect(page.locator("#review")).to_be_visible(timeout=15000)
+                      snapshot=await page.evaluate("history.state.alphaCommonQ1AGradeV1")
+                      assert snapshot["choice"]==choice and snapshot["auto"]==(choice is None)
+                      return await page.locator("#score").inner_text(),await page.locator("#status").inner_text(),snapshot
+                  async def context(browser):
+                      ctx=await browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":360,"height":900}})
+                      await ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith("http://127.0.0.1:8765/") else r.abort())
+                      await ctx.add_init_script("window.__historyShows=[];addEventListener('pageshow',e=>window.__historyShows.push(e.persisted));")
+                      return ctx
+                  async def item(n,auto=False,wrong=False,bad=False):
+                      ctx=await context(browser)
+                      page=await ctx.new_page()
+                      url=BASE+f"q{n}.html"
+                      nxt=f"q{2 if n==1 else 1}.html"
+                      choice=None if auto else str(int(KEYS[n])%4+1) if wrong else KEYS[n]
+                      key=f"private-dnc-q1a-dec12-q{n}"
+                      try:
+                          async with page.expect_response(lambda r:f"q{n}.js?v=history-entry-20261229" in r.url and r.ok):
+                              await page.goto(url)
+                          await expect(page.locator("#review")).to_be_hidden()
+                          score,status,snapshot=await finish(page,n,choice)
+                          assert await page.evaluate("(k)=>sessionStorage.getItem(k)",key)==("1" if choice==KEYS[n] else "0")
+                          if bad:
+                              await page.evaluate("history.replaceState({...history.state,alphaCommonQ1AGradeV1:{...history.state.alphaCommonQ1AGradeV1,item:'invalid'}},'')")
+                          await page.locator(f'a[href="{nxt}"]').first.tap()
+                          await expect(page).to_have_url(BASE+nxt)
+                          await page.evaluate("(k)=>sessionStorage.setItem(k,'sentinel')",key)
+                          await page.go_back(wait_until="domcontentloaded")
+                          await expect(page).to_have_url(url)
+                          assert await page.evaluate("performance.getEntriesByType('navigation')[0].type")=="back_forward"
+                          assert True not in await page.evaluate("window.__historyShows")
+                          assert await page.evaluate("(k)=>sessionStorage.getItem(k)",key)=="sentinel"
+                          if bad:
+                              await expect(page.locator("#review")).to_be_hidden()
+                              assert await page.evaluate("!history.state || !history.state.alphaCommonQ1AGradeV1")
+                              print("PASS malformed state rejected",flush=True)
+                              return
+                          await expect(page.locator("#review")).to_be_visible()
+                          await expect(page.locator("#score")).to_have_text(score)
+                          await expect(page.locator("#status")).to_have_text(status)
+                          await expect(page.locator("#timer")).to_be_hidden()
+                          await expect(page.locator("#grade")).to_be_disabled()
+                          assert await page.locator("#audio").evaluate("a=>a.paused")
+                          assert snapshot==await page.evaluate("history.state.alphaCommonQ1AGradeV1")
+                          if choice: await expect(page.locator(f'input[name=pick][value="{choice}"]')).to_be_checked()
+                          else: assert not await page.locator("input[name=pick]:checked").count()
+                          if n==1 and not auto and not wrong:
+                              await page.locator("#play").tap()
+                              await page.wait_for_function("!document.querySelector('#audio').paused")
+                              await page.locator(".listening-controls summary").tap()
+                              await page.locator(".lc-rate").select_option("1.15")
+                              await page.locator("#play").tap()
+                              await page.locator(".lc-rate").select_option("0.85")
+                              await page.wait_for_timeout(500)
+                              assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-.85)<.001")
+                              await expect(page.locator("#score")).to_have_text(score)
+                          await page.reload()
+                          await expect(page.locator("#review")).to_be_hidden()
+                          assert await page.evaluate("!history.state || !history.state.alphaCommonQ1AGradeV1")
+                          await page.goto(BASE+nxt)
+                          await page.goto(url)
+                          await expect(page.locator("#review")).to_be_hidden()
+                          print("PASS fresh Back, no new score write, fresh reload and visit",n,"auto" if auto else "wrong" if wrong else "correct",flush=True)
+                      finally: await ctx.close()
+                  await asyncio.gather(*(item(n,wrong=n%2==0) for n in range(1,5)),item(1,auto=True),item(2,bad=True))
+                  await browser.close()
+                  browser=await p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True,ignore_default_args=["--disable-back-forward-cache"])
+                  ctx=await context(browser)
+                  page=await ctx.new_page()
+                  await page.goto(BASE+"q1.html")
+                  score,status,snapshot=await finish(page,1,KEYS[1])
+                  await page.locator(".listening-controls summary").tap()
+                  await page.locator(".lc-rate").select_option("1.15")
+                  await page.locator(".listening-volume input").fill("80")
+                  await page.locator('a[href="q2.html"]').last.tap()
+                  await expect(page).to_have_url(BASE+"q2.html")
+                  await expect(page.locator("#play")).to_be_visible()
+                  await page.evaluate("setTimeout(()=>history.back(),50)")
+                  await expect(page).to_have_url(BASE+"q1.html")
+                  await page.wait_for_timeout(800)
+                  assert True in await page.evaluate("window.__historyShows")
+                  await expect(page.locator("#score")).to_have_text(score)
+                  await expect(page.locator("#status")).to_have_text(status)
+                  assert snapshot==await page.evaluate("history.state.alphaCommonQ1AGradeV1")
+                  await expect(page.locator(".lc-rate")).to_have_value("1.15")
+                  await expect(page.locator(".listening-volume output")).to_have_text("80%")
+                  assert await page.locator("#audio").evaluate("a=>a.paused && Math.abs(a.playbackRate-1.15)<.001")
+                  print("PASS actual BFCache existing result and controls",flush=True)
+                  await ctx.close()
+                  await browser.close()
+          asyncio.run(run())
+          PY
