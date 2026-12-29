@@ -13,7 +13,6 @@ x.forEach(input=>input.addEventListener('input',()=>{
 }));
 document.querySelector('form').addEventListener('submit',e=>{
  e.preventDefault();
- if(x.every(input=>!norm(input.value))){result.textContent='聞き取った語を入力してください。';return;}
  let n=0;
  x.forEach((input,i)=>{const ok=norm(input.value)===norm(keys[i]);if(ok)n++;input.setAttribute('aria-invalid',String(!ok));status(i,ok?'正解':'要確認');});
  result.textContent=n+' / '+keys.length+' 正解';review.hidden=false;
