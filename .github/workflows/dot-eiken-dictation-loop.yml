@@ -93,6 +93,28 @@ jobs:
                           assert clip(p)["loop"]
                           n+=1
                           print("PASS",w,grade,item,flush=True)
+                  if w==320:
+                      p.goto(BASE+"?grade=3")
+                      meta(p)
+                      p.locator(".lc-rate").select_option("1.25")
+                      expect(p,"document.querySelector('#audio').playbackRate === 1.25")
+                      p.locator("#loop-playback").click()
+                      p.locator("#repeat").click()
+                      expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime > 2")
+                      expect(p,"document.querySelector('#audio').paused && document.querySelector('#audio').ended",20000)
+                      expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < 2",4000)
+                      expect(p,"document.querySelector('#audio').paused && !document.querySelector('#play').disabled && document.querySelector('#audio').currentTime < .1",20000)
+                      p.wait_for_timeout(1200)
+                      assert clip(p)["paused"] and not clip(p)["loop"] and clip(p)["time"]<.1
+                      print("Natural exactly-two completion and no third start",flush=True)
+                      p.locator("#loop-playback").click()
+                      p.locator("#play").click()
+                      expect(p,"!document.querySelector('#audio').paused")
+                      p.goto(BASE+"?grade=2")
+                      p.go_back()
+                      expect(p,"document.querySelector('#audio').paused && !document.querySelector('#audio').loop")
+                      assert p.locator("#loop-playback").get_attribute("aria-pressed")=="false"
+                      print("Loop source navigation/history reset",flush=True)
                   ctx.close()
               b.close()
           assert n==16,n
