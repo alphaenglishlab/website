@@ -139,7 +139,7 @@ jobs:
                   browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-back-forward-cache'])
                   # Actual old script: same-document works but fresh revisit loses diagnostics for each item.
                   for i in ITEMS:
-                      ctx=await browser.new_context();await ctx.route('**/dictation.js?*',lambda route:route.fulfill(body=oldjs,content_type='application/javascript'))
+                      ctx=await browser.new_context(has_touch=True);await ctx.route('**/dictation.js?*',lambda route:route.fulfill(body=oldjs,content_type='application/javascript'))
                       page=await ctx.new_page()
                       await load(page,i);targets=await vals(page,i)
                       for j,t in enumerate(targets):await page.locator('#cloze-passage input').nth(j).fill(t)
