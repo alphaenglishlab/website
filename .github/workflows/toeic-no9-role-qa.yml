@@ -80,7 +80,7 @@ jobs:
                   errors=[]
                   p.on("pageerror", lambda e:errors.append(str(e)))
                   p.goto(url(9),wait_until="domcontentloaded")
-                  assert p.locator('form .prompt').nth(1).inner_text().strip()=="."
+                  assert p.locator('form .prompt').nth(1).evaluate("(node)=>Array.from(node.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()")== "."
                   assert p.locator('label[for=b2]').inner_text()=="空欄2（応答全文）"
                   assert p.evaluate("document.documentElement.scrollWidth<=innerWidth"),width
                   assert p.locator('#b2').bounding_box()['height']>=44
