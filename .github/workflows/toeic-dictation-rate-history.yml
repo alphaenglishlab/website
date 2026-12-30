@@ -7,10 +7,13 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        mode: [fresh, cached]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 52c06cd8e28f3645cc8f76fb1fcb84fdf0be2963
+          ref: 707509e40de0a694a6e5f83c9448093da34d6bc2
           persist-credentials: false
           sparse-checkout: |
             toeic/dictation/part2
@@ -20,13 +23,13 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: python -m http.server 8000 >/tmp/http.log 2>&1 &
       - run: |
-          python - <<'PY'
+          MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
-          import json
+          import os,json
+          mode=os.environ['MODE']
           with sync_playwright() as p:
-            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
-            print('Chrome',b.version,flush=True)
-            failures=0
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,flush=True)
             for width in [320,360]:
               c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
               for q in range(7,13):
@@ -46,12 +49,21 @@ jobs:
                 page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate') && document.querySelector('#play-body')")
                 page.wait_for_timeout(350)
                 data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
-                print(width,q,json.dumps(data,ensure_ascii=False),flush=True)
-                assert data['persisted']==False and data['paused'] and data['loop']=='false' and not data['overflow']
-                if float(data['rate'])!=data['actual']: failures+=1
+                print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
+                assert float(data['rate'])==data['actual']==(float(chosen) if mode=='cached' else 1) and data['paused'] and data['loop']==('true' if mode=='cached' else 'false') and not data['overflow'] and data['persisted']==(mode=='cached')
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-rate').select_option('1.25')
+                page.wait_for_function("document.querySelector('audio').playbackRate===1.25")
+                page.locator('#play-body').click()
+                page.wait_for_function("!document.querySelector('audio').paused")
+                if page.locator('.lc-loop').get_attribute('aria-pressed')!='true': page.locator('.lc-loop').click()
+                assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                page.locator('#play-body').click()
+                page.wait_for_function("document.querySelector('audio').paused")
+                page.locator('form button[type=submit]').click()
+                assert '0 / 2' in page.locator('.result').inner_text() or '0 / 1' in page.locator('.result').inner_text()
+                page.wait_for_function("!document.querySelector('#review').hidden")
                 page.close()
               c.close()
             b.close()
-            print('RATE_MISMATCHES',failures,flush=True)
-            assert failures==12
           PY
