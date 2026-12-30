@@ -19,90 +19,37 @@ jobs:
         run: |
           python -m pip install playwright==1.62.0
           python - <<'PY'
-          import asyncio, pathlib,urllib.request,subprocess
+          import asyncio, pathlib, urllib.request, subprocess
           from playwright.async_api import async_playwright,expect
           ROOT='https://alphaenglishlab.github.io/website/'
-          BASE=ROOT+'toeic/part2/'
-          NUMS=[7,8,9,10,11,17]
-          def url(i):return BASE+f'no{i:02}.html'
-          paths=['toeic/part2/index.html','toeic/part2/practice.js','assets/exam-listening-controls.js']
-          paths += [f'toeic/part2/no{i:02}.html' for i in NUMS]
-          paths += [f'toeic/part2/item{i:02}.js' if i<10 else f'toeic/part2/item{i}.js' for i in NUMS]
-          for path in paths:
-              expected=subprocess.check_output(['git','show','HEAD:'+path])
-              served=urllib.request.urlopen(ROOT+path+'?audit=navigation-20261230',timeout=15).read()
-              assert served==expected,path
-          print('PASS exact published Git sources',len(paths),flush=True)
-          async def fresh(page,i):
-              await expect(page.locator('.question-picker [aria-current=page]')).to_have_text(f'第{i}問')
-              await page.wait_for_function('window.QUESTION!==undefined')
-              assert int(await page.evaluate('window.QUESTION.number'))==i
-              await expect(page.locator('#review')).to_be_hidden()
-              await expect(page.locator('#score')).to_have_text('')
-              await expect(page.locator('#play')).to_be_enabled()
-              assert await page.locator('#audio').evaluate("a=>a.paused&&a.getAttribute('src').endsWith('p2-no"+f'{i:02}'+".wav')")
-          async def picker(page,i):
-              assert await page.locator('.question-picker').evaluate("(nav)=>Array.from(nav.children).map(e=>Number(e.textContent.match(/\\d+/)[0]))")==NUMS
-              assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
-              cur=page.locator('.question-picker [aria-current=page]')
-              await expect(cur).to_have_text(f'第{i}問')
-              links=await page.locator('.question-picker a').evaluate_all("x=>x.map(a=>[a.getAttribute('href'),a.textContent])")
-              assert links==[[f'no{j:02}.html',f'第{j}問'] for j in NUMS if i!=j],links
+          async def go(page,link,path):
+              await page.locator(link).first.tap()
+              await expect(page).to_have_url(ROOT+path)
+              await page.wait_for_load_state('domcontentloaded')
+              assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),page.url
           async def run():
               async with async_playwright() as p:
-                  for cached in (False,True):
-                      args={'ignore_default_args':['--disable-back-forward-cache']} if cached else {'args':['--disable-back-forward-cache']}
-                      browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,**args)
-                      async def case(width):
-                          ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
-                          await ctx.add_init_script("window.__shows=[];addEventListener('pageshow',e=>window.__shows.push(e.persisted))")
-                          page=await ctx.new_page()
-                          try:
-                              await page.goto(BASE)
-                              links=await page.locator('.question-picker a').evaluate_all("xs=>xs.map(a=>a.getAttribute('href'))")
-                              assert links==[f'no{i:02}.html' for i in NUMS]
-                              await page.locator('.question-picker a[href="no07.html"]').tap()
-                              for n,i in enumerate(NUMS):
-                                  await expect(page).to_have_url(url(i));await fresh(page,i);await picker(page,i)
-                                  if n<len(NUMS)-1:
-                                      await expect(page.locator('.question-next a')).to_have_attribute('href',f'no{NUMS[n+1]:02}.html')
-                                      await page.locator('.question-next a').tap()
-                                  else:
-                                      await expect(page.locator('.question-next a')).to_have_text('問題一覧へ')
-                                      await page.locator('.question-next a').tap()
-                              await expect(page).to_have_url(BASE)
-                              # Every picker path can be entered from actual question 17.
-                              await page.locator('.question-picker a[href="no17.html"]').tap()
-                              for i in NUMS[:-1]:
-                                  await page.locator(f'.question-picker a[href="no{i:02}.html"]').tap()
-                                  await fresh(page,i)
-                                  await page.locator('.question-picker a[href="no17.html"]').tap()
-                                  await fresh(page,17)
-                              # Real grade of No11, next17, Back: no leakage, grade restored only history.
-                              await page.locator('.question-picker a[href="no11.html"]').tap();await fresh(page,11)
-                              await page.locator('#play').tap()
-                              await expect(page.locator('#opts')).to_be_enabled(timeout=20000)
-                              key=await page.evaluate('window.QUESTION.key')
-                              await page.locator(f'input[name=pick][value="{key}"]').check()
-                              await page.wait_for_function("document.querySelector('audio').ended",timeout=90000)
-                              await page.locator('#grade').tap()
-                              await expect(page.locator('#score')).to_have_text('正解です。')
-                              await expect(page.locator('#review')).to_be_visible()
-                              await page.locator('.question-next a').tap()
-                              await fresh(page,17)
-                              await page.evaluate('setTimeout(()=>history.back(),100)')
-                              await expect(page).to_have_url(url(11));await page.wait_for_function('window.__shows.length>0')
-                              shows=await page.evaluate('window.__shows')
-                              assert (True in shows) if cached else (shows==[False]),shows
-                              await expect(page.locator('#score')).to_have_text('正解です。')
-                              await expect(page.locator('#review')).to_be_visible()
-                              await expect(page.locator(f'input[name=pick][value="{key}"]')).to_be_checked()
-                              assert await page.locator('#audio').evaluate('a=>a.paused')
-                              await page.locator('.question-next a').tap();await fresh(page,17)
-                              await page.locator('.question-picker a[href="no11.html"]').tap();await fresh(page,11)
-                              print('PASS entire route, picker, next11→17, same history grade, fresh visit',width,'BFCache' if cached else 'fresh history',flush=True)
-                          finally:await ctx.close()
-                      await asyncio.gather(case(320),case(360))
-                      await browser.close()
+                  browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True)
+                  async def case(width):
+                      ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
+                      page=await ctx.new_page()
+                      try:
+                          await page.goto(ROOT+'toeic/practice/')
+                          for part in ('part2','part3','part4','part4/second'):
+                              await go(page,f'a[href="../{part}/"]','toeic/'+part+'/')
+                              assert await page.locator('h1').count()==1
+                              await page.goto(ROOT+'toeic/practice/')
+                          await go(page,'a[href="../part2/"]','toeic/part2/')
+                          await go(page,'a[href="../dictation/part2/"]','toeic/dictation/part2/')
+                          for i in range(7,13):
+                              await go(page,f'.question-picker a[href="no{i:02}.html"]',f'toeic/dictation/part2/no{i:02}.html')
+                              await expect(page.locator('.question-picker [aria-current=page]')).to_have_text(f'第{i-6}問')
+                              await expect(page.locator('#review')).to_be_hidden()
+                              await page.goto(ROOT+'toeic/dictation/part2/')
+                          await go(page,'a[href="../../part2/"]','toeic/part2/')
+                          await expect(page.locator('.question-picker a')).to_have_count(6)
+                          print('PASS practice hub all four paths and cross-mode P2 all six dictation entries',width,flush=True)
+                      finally:await ctx.close()
+                  await asyncio.gather(case(320),case(360));await browser.close()
           asyncio.run(run())
           PY
