@@ -14,7 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e3b617b4dc3f409d97088e04e22fdc2986a63ab7
+          ref: 0aa106edff3d1500987fb06a96175cb1b915f8d0
+          fetch-depth: 5
           persist-credentials: false
           sparse-checkout: |
             eiken-practice
@@ -22,29 +23,23 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           python - <<'PY'
-          import hashlib,urllib.request,subprocess,re,urllib.parse,concurrent.futures
-          base='https://alphaenglishlab.github.io/website/'
-          paths=['eiken-practice/pre2/part3/'+n for n in ['index.html','q02.html','q03.html','q04.html']]
-          refs=set(paths)
+          import subprocess,pathlib
+          old='e3b617b4dc3f409d97088e04e22fdc2986a63ab7'
+          paths=['eiken-practice/pre2/part3/'+p for p in ['index.html','q02.html','q03.html','q04.html']]
+          files=subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines()
+          assert sorted(files)==sorted(paths)
           for path in paths:
-            page=open(path).read()
-            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css','.wav')))
-          def match(v):
-            path=v.split('?')[0]
-            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
-            with urllib.request.urlopen(base+v,timeout=30) as f: data=f.read()
-            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            return v,got,exp
-          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: results=list(ex.map(match,sorted(refs)))
-          print('Exact live blobs',len(results),results,flush=True)
-          assert all(g==e for v,g,e in results)
+            prior=subprocess.check_output(['git','show',old+':'+path])
+            assert pathlib.Path(path).read_bytes()==prior.replace(b'<audio data-listening-controls="exam" ',b'<audio data-listening-controls="exam" data-listening-rate-sync="true" ',1)
+          print('Exact marker-only diff; audio, answers, shared JS untouched')
           PY
+      - run: python -m http.server 8765 --bind 127.0.0.1 > /tmp/pre2-p3-server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import os,json
           mode=os.environ['MODE']
-          base='https://alphaenglishlab.github.io/website/eiken-practice/pre2/part3/'
+          base='http://127.0.0.1:8765/eiken-practice/pre2/part3/'
           cases=['index.html','q02.html','q03.html','q04.html']
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
@@ -56,7 +51,7 @@ jobs:
                 page.set_default_timeout(16000)
                 page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
                 page.goto(base+q)
-                page.wait_for_function("document.querySelector('#audio').duration>0")
+                page.wait_for_function("document.querySelector('#audio').duration>0 && document.querySelector('#audio').readyState>=2")
                 assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
                 page.locator('.listening-controls summary').click()
                 chosen='1.15' if i%2==0 else '0.85'
@@ -87,7 +82,7 @@ jobs:
                 print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
                 assert data['persisted']==(mode=='cached') and data['paused'] and not data['overflow']
                 assert data['volume']==data['volumeValue']+'%'
-                if float(data['rate'])!=data['actual']: print('RATE_MISMATCH',mode,width,q,flush=True)
+                assert float(data['rate'])==data['actual']==(float(chosen) if mode=='cached' else 1)
                 assert data['grade']=='正解です。' and data['review'] and data['selected']==key
                 if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
                 page.locator('.lc-review').click()
