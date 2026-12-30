@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 10681bc2cd2f46ea6e05c4da830a39466a704968
+          ref: 5852f1f674d101b394fb05d7b7bfa9b125fc7cbe
           persist-credentials: false
           sparse-checkout: |
             dictation
@@ -22,33 +22,7 @@ jobs:
             assets/listening-controls.css
             assets/toeic-question-picker.css
       - run: pip install playwright==1.62.0
-      - run: |
-          python - <<'PY'
-          import hashlib,urllib.request,subprocess,time,re,urllib.parse,json
-          base='https://alphaenglishlab.github.io/website/'
-          html='dictation/practice.html'
-          refs=set([html])
-          page=open(html).read()
-          refs.update(urllib.parse.urljoin(html,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css')))
-          js=open('dictation/dictation.js').read()
-          items=json.loads(re.search(r'window.AlphaDictation=(.*?);\n',js,re.S).group(1))
-          refs.update('dictation/'+x['audio']['path'] for x in items if x['id']!='pre1-p2-01')
-          refs=sorted(refs)
-          def match(v):
-            path=v.split('?')[0]
-            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
-            with urllib.request.urlopen(base+v,timeout=15) as f: data=f.read()
-            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            return v,got,exp
-          for i in range(20):
-            try:
-              results=[match(v) for v in refs]
-              if all(g==e for v,g,e in results): break
-            except Exception as e: print('retry',str(e),flush=True)
-            time.sleep(15)
-          else: raise RuntimeError('public asset mismatch')
-          print('Exact live blobs',len(results),results,flush=True)
-          PY
+      - run: python -m http.server 8000 >/tmp/http.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
@@ -64,7 +38,7 @@ jobs:
               for i,(level,q) in enumerate(cases):
                 page=c.new_page()
                 page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
-                page.goto('https://alphaenglishlab.github.io/website/dictation/practice.html?grade='+level)
+                page.goto('http://127.0.0.1:8000/dictation/practice.html?grade='+level)
                 page.locator('#question-picker button[value="'+q+'"]').click()
                 page.wait_for_function("q=>document.querySelector('#audio').src.includes(q)",arg=q)
                 page.locator('.listening-controls summary').click()
@@ -82,7 +56,24 @@ jobs:
                 data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,loop:document.querySelector('#loop-playback').getAttribute('aria-pressed'),selected:document.querySelector('#item').value,src:document.querySelector('#audio').src,picker:document.querySelector('#question-picker [aria-pressed=true]')?.value,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
                 print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
                 assert data['persisted']==(mode=='cached') and data['paused'] and data['loop']=='false' and not data['overflow']
-                if float(data['rate'])!=data['actual']: mismatches+=1
+                assert float(data['rate'])==data['actual']==(float(chosen) if mode=='cached' else 1)
+                assert data['selected']==data['picker']==q and q in data['src']
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-rate').select_option('1.25')
+                page.wait_for_function("document.querySelector('#audio').playbackRate===1.25")
+                page.locator('#play').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('#loop-playback').click()
+                assert page.locator('#loop-playback').get_attribute('aria-pressed')=='true'
+                page.locator('#stop').click()
+                page.wait_for_function("document.querySelector('#audio').paused && !document.querySelector('#play').disabled")
+                page.locator('#repeat').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                assert page.locator('#loop-playback').is_disabled() and page.locator('#loop-playback').get_attribute('aria-pressed')=='false'
+                page.locator('#stop').click()
+                page.wait_for_function("document.querySelector('#audio').paused && !document.querySelector('#play').disabled")
+                page.locator('#grade').click()
+                assert '0%' in page.locator('#score').inner_text() and page.locator('#result').is_visible()
                 page.close()
               c.close()
             b.close()
