@@ -1,0 +1,147 @@
+name: TOEIC No9 response QA
+on:
+  push:
+    branches:
+      - 'qa/toeic-no9-full-response-dec30'
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+            .github/workflows
+      - run: python -m pip install playwright==1.62.0
+      - shell: bash
+        run: |
+          python - <<'PY'
+          import os, subprocess, time, json, urllib.request, hashlib
+          from playwright.sync_api import sync_playwright
+          prefix="toeic/dictation/part2/"
+          base_commit="c0c557558038a25e528add5ee053e3318c3b9e41"
+          live=os.environ.get("LIVE")=="1"
+          expected=json.loads(os.environ.get("EXPECTED","{}"))
+          if live:
+              origin="https://alphaenglishlab.github.io/website/"
+              def get_blob(path):
+                  with urllib.request.urlopen(origin+path+"?qa="+str(time.time_ns()),timeout=15) as f: data=f.read()
+                  return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()
+              for i in range(60):
+                  try:
+                      actual={p:get_blob(p) for p in expected}
+                      if actual==expected: break
+                  except Exception as e: print("waiting for deployment",type(e).__name__)
+                  time.sleep(5)
+              else: raise AssertionError(("deployed hash mismatch",actual,expected))
+              print("exact deployed blobs",actual)
+          else:
+              proc=subprocess.Popen(["python","-m","http.server","8123","--bind","127.0.0.1"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              origin="http://127.0.0.1:8123/"
+              time.sleep(1)
+              actual=subprocess.check_output(["git","diff","--name-only",base_commit,"HEAD"]).decode().splitlines()
+              allowed=[prefix+"no09.html",prefix+"keys9-full-response.js",".github/workflows/toeic-no9-role-qa.yml"]
+              assert sorted(actual)==sorted(allowed),actual
+              for n in range(7,13):
+                  p=prefix+f"pair-{n:02}.wav"
+                  assert subprocess.check_output(["git","rev-parse",base_commit+":"+p])==subprocess.check_output(["git","rev-parse","HEAD:"+p]),p
+              print("candidate exact 2 listening file changes, all 6 audio blobs unchanged")
+              old=urllib.request.urlopen("https://alphaenglishlab.github.io/website/"+prefix+"no09.html").read().decode()
+              assert 'lang="en">Her deputy <span' in old
+              print("baseline public answer person visible")
+          def url(n): return origin+prefix+f"no{n:02}.html"
+          def key(n): return "alpha-toeic-p2-dictation:v1:"+str(n)
+          k1,k2=key(9),key(9)+":response-v2"
+          g=lambda k:k+":submitted:v1"
+          new=["before Dana gets back","Her deputy can sign it"]
+          old=["before Dana gets back","can sign it"]
+          others={7:["leave these envelopes","by the door"],8:["for the workshop","free all morning"],10:["scan these receipts","still out of order"],11:["is spelled wrong","print you a new one"],12:["order the cheaper name tags","until after the event"]}
+          def seed(p,items):
+              p.evaluate("(items)=>{localStorage.clear();for(const [k,v] of Object.entries(items))localStorage.setItem(k,JSON.stringify(v));}",items)
+          def get(p,k): return p.evaluate("(k)=>JSON.parse(localStorage.getItem(k)||'null')",k)
+          def assert_inputs(p,vals): assert [p.locator('#b1').input_value(),p.locator('#b2').input_value()]==vals
+          def score(p,n): assert p.locator("form .result").inner_text()==f"{n} / 2 正解"; assert p.locator("#review").is_visible()
+          def ungraded(p):
+              assert p.locator("#review").is_hidden()
+              assert p.locator("form .result").inner_text()==""
+              assert p.locator("[aria-invalid]").count()==0
+          def submit(p): p.locator('button[type=submit]').click()
+          with sync_playwright() as w:
+              browser=w.chromium.launch(channel="chrome",chromium_sandbox=True)
+              for width in [320,360,1280]:
+                  ctx=browser.new_context(**({**w.devices["Pixel 7"],"viewport":{"width":width,"height":900}} if width<1000 else {"viewport":{"width":width,"height":900}}))
+                  p=ctx.new_page()
+                  errors=[]
+                  p.on("pageerror", lambda e:errors.append(str(e)))
+                  p.goto(url(9),wait_until="domcontentloaded")
+                  assert p.locator('form .prompt').nth(1).inner_text().strip()=="."
+                  assert p.locator('label[for=b2]').inner_text()=="空欄2（応答全文）"
+                  assert p.evaluate("document.documentElement.scrollWidth<=innerWidth"),width
+                  assert p.locator('#b2').bounding_box()['height']>=44
+                  ungraded(p); assert_inputs(p,["",""])
+                  assert p.locator("#response-migration").is_hidden()
+                  submit(p); score(p,0)
+                  p.locator('#b1').fill(new[0]); p.locator('#b2').fill("can sign it"); submit(p); score(p,1)
+                  p.locator('#b2').fill("HER DEPUTY CAN SIGN IT."); submit(p);score(p,2)
+                  p.reload(wait_until="domcontentloaded");score(p,2)
+                  assert_inputs(p,[new[0],"HER DEPUTY CAN SIGN IT."])
+                  # Prior correct old grade is not applied to the new longer blank.
+                  seed(p,{k1:old,g(k1):{"answers":old,"inputs":old}})
+                  p.reload(wait_until="domcontentloaded")
+                  assert_inputs(p,old);ungraded(p)
+                  assert p.locator("#response-migration").is_visible()
+                  assert get(p,k1)==old and get(p,g(k1))=={"answers":old,"inputs":old}
+                  assert get(p,k2)==old and get(p,g(k2)) is None
+                  # Reload before grading must keep the notice.
+                  p.reload(wait_until="domcontentloaded"); ungraded(p)
+                  assert p.locator("#response-migration").is_visible()
+                  # Explicitly submitting old fragment after notice gets credit only for unchanged Q.
+                  submit(p);score(p,1);assert p.locator("#response-migration").is_hidden()
+                  p.locator('#b2').fill(new[1]);submit(p);score(p,2)
+                  # A new-version grade wins over intact archived legacy state.
+                  p.reload(wait_until="domcontentloaded");score(p,2);assert_inputs(p,new)
+                  assert p.locator("#response-migration").is_hidden()
+                  # Navigate using real question picker, force new document using reload.
+                  p.locator('.question-picker a[href="no10.html"]').click()
+                  p.go_back(wait_until="domcontentloaded");score(p,2);assert_inputs(p,new)
+                  p.reload(wait_until="domcontentloaded");score(p,2)
+                  p.locator('#b2').fill("changed");assert get(p,g(k2)) is None
+                  p.reload(wait_until="domcontentloaded");ungraded(p);assert_inputs(p,[new[0],"changed"])
+                  # Legacy partial / incorrect input preserved exactly, not auto-filled.
+                  seed(p,{k1:["befor","can sine it"]})
+                  p.reload(wait_until="domcontentloaded");assert_inputs(p,["befor","can sine it"]);ungraded(p);assert p.locator("#response-migration").is_visible()
+                  seed(p,{k1:[23,{}]})
+                  p.reload(wait_until="domcontentloaded");assert_inputs(p,["",""]);ungraded(p);assert get(p,k2) is None
+                  # Malformed legacy JSON shouldn't prevent the new grader.
+                  p.evaluate("(k)=>{localStorage.clear();localStorage.setItem(k,'{invalid')}",k1)
+                  p.reload(wait_until="domcontentloaded");ungraded(p);assert_inputs(p,["",""])
+                  p.locator('#b1').fill(new[0]);p.locator('#b2').fill(new[1]);submit(p);score(p,2)
+                  assert not errors,errors
+                  if width==360:
+                      p.locator('#play-body').click()
+                      p.wait_for_function("document.querySelector('audio').currentTime>0.1",timeout=15000)
+                      assert p.locator("audio").evaluate("(a)=>a.duration>0 && !a.error")
+                      p.locator('#play-body').click()
+                      p.wait_for_function("document.querySelector('audio').paused")
+                      for n,ans in others.items():
+                          p.goto(url(n),wait_until="domcontentloaded")
+                          seed(p,{key(n):ans,g(key(n)):{"answers":ans,"inputs":ans}})
+                          p.reload(wait_until="domcontentloaded");score(p,2);assert_inputs(p,ans)
+                          p.locator('#b1').fill("");p.locator('#b2').fill("");submit(p);score(p,0)
+                          p.locator('#b1').fill(ans[0]);submit(p);score(p,1)
+                          p.locator('#b2').fill(ans[1]);submit(p);score(p,2)
+                          p.reload(wait_until="domcontentloaded");score(p,2)
+                          assert not errors,errors
+                          print("other item unchanged grading/storage",n)
+                  print("No9 migration, grading, resume, layout and navigation PASS width",width, browser.version)
+                  ctx.close()
+              browser.close()
+          print("ALL PASS")
+          
+          PY
