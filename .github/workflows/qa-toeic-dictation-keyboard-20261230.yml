@@ -1,0 +1,40 @@
+name: TOEIC dictation keyboard QA
+on:
+  push:
+    branches: [dot/qa-toeic-dictation-keyboard-20261230]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+            .github/workflows/qa-toeic-dictation-keyboard-20261230.yml
+      - run: pip install playwright==1.62.0
+      - name: Real Chrome mobile keyboard regression
+        run: |
+          python -m http.server 8765 >/tmp/toeic-qa.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("CHROME",browser.version,flush=True)
+              for width in [320,360]:
+                for n in range(7,13):
+                  context=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":width,"height":900}})
+                  page=context.new_page()
+                  page.goto(f"https://alphaenglishlab.github.io/website/toeic/dictation/part2/no{n:02}.html",wait_until="load")
+                  page.locator("#b1").focus()
+                  page.locator("#b1").press("Enter")
+                  assert page.locator("#review").is_visible(), "expected existing premature grading"
+                  assert page.evaluate("document.activeElement.id")=="b1"
+                  print("OLD REPRO",width,n,"premature grade",page.locator(".result").text_content(),flush=True)
+                  context.close()
+              browser.close()
+          PY
