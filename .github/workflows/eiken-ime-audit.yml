@@ -1,0 +1,58 @@
+name: Eiken dictation keyboard audit
+on:
+  push:
+    branches: [dot/qa-eiken-dictation-ime-candidate-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python -m http.server 8765 > /tmp/eiken-audit-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome', chromium_sandbox=True)
+            print("Chrome",b.version)
+            cases=0
+            for width in (320,360):
+              for grade in ('3','pre2','2'):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page()
+                page.goto('http://127.0.0.1:8765/dictation/practice.html?grade='+grade)
+                page.locator('#question-picker button').first.wait_for()
+                ids=page.locator('#question-picker button').evaluate_all("(bs)=>bs.map(b=>b.value)")
+                for id in ids:
+                  page.locator('#question-picker button[value="'+id+'"]').click()
+                  fields=page.locator('.blank input')
+                  assert fields.count()>=2
+                  first=fields.first
+                  first.focus()
+                  first.dispatch_event('keydown',{'key':'Enter','keyCode':229,'which':229,'isComposing':False,'cancelable':True,'bubbles':True})
+                  focus=page.evaluate('document.activeElement.id')
+                  print(width,grade,id,'legacy IME synthetic Enter focus',focus,flush=True)
+                  assert focus=='blank-1'
+                  first.dispatch_event('keydown',{'key':'Enter','keyCode':13,'isComposing':True,'cancelable':True,'bubbles':True})
+                  assert page.evaluate('document.activeElement.id')=='blank-1'
+                  assert page.locator('#result').is_hidden()
+                  first.focus()
+                  first.press('Enter')
+                  assert page.evaluate('document.activeElement.id')=='blank-2'
+                  fields.last.focus()
+                  fields.last.press('Enter')
+                  assert page.locator('#result').is_visible()
+                  assert '0%' in page.locator('#score').inner_text()
+                  cases+=1
+                c.close()
+            assert cases==16
+            print('candidate passed',cases)
+            b.close()
+          PY
