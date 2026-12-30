@@ -1,0 +1,57 @@
+name: TOEIC dictation rate history regression
+on:
+  push:
+    branches: [dot/qa-toeic-dictation-rate-history-20261230]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 52c06cd8e28f3645cc8f76fb1fcb84fdf0be2963
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets/exam-listening-controls.js
+            assets/listening-controls.css
+            assets/toeic-question-picker.css
+      - run: pip install playwright==1.62.0
+      - run: python -m http.server 8000 >/tmp/http.log 2>&1 &
+      - run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import json
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,flush=True)
+            failures=0
+            for width in [320,360]:
+              c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+              for q in range(7,13):
+                page=c.new_page()
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto('http://127.0.0.1:8000/toeic/dictation/part2/no%02d.html'%q)
+                page.locator('.listening-controls summary').click()
+                chosen='1.15' if q%2 else '0.85'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function("v=>document.querySelector('audio').playbackRate===Number(v)",arg=chosen)
+                page.locator('#play-body').click()
+                page.wait_for_function("!document.querySelector('audio').paused")
+                page.locator('.lc-loop').click()
+                assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                page.locator('nav a').first.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate') && document.querySelector('#play-body')")
+                page.wait_for_timeout(350)
+                data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
+                print(width,q,json.dumps(data,ensure_ascii=False),flush=True)
+                assert data['persisted']==False and data['paused'] and data['loop']=='false' and not data['overflow']
+                if float(data['rate'])!=data['actual']: failures+=1
+                page.close()
+              c.close()
+            b.close()
+            print('RATE_MISMATCHES',failures,flush=True)
+            assert failures==12
+          PY
