@@ -92,6 +92,8 @@
       if (main && !review.hidden) reviewUnlocked = true;
       return reviewUnlocked;
     }
+    const independentLoop = audio.dataset.listeningDictationLoop === 'true' && audio.dataset.listeningControls === 'dictation';
+    const loopAvailable = () => reviewAvailable() || independentLoop;
     let loopButton;
     if (main) {
       box.querySelector('summary').textContent = '再生位置・速度・ループ';
@@ -102,7 +104,7 @@
       loopButton.setAttribute('aria-pressed', 'false');
       back.parentElement.append(loopButton);
       loopButton.addEventListener('click', () => {
-        if (!reviewAvailable() || departure || parked || !loaded() || audio.error) return;
+        if (!loopAvailable() || departure || parked || !loaded() || audio.error) return;
         audio.loop = !audio.loop;
         update();
       });
@@ -150,8 +152,9 @@
       replay.textContent = isReviewPlay && !audio.paused ? '聞き直しを一時停止' : 'この位置から聞き直す';
       if (main) {
         const available = reviewAvailable();
-        if (!available && audio.loop) audio.loop = false;
-        loopButton.hidden = !available;
+        const canLoop = available || independentLoop;
+        if (!canLoop && audio.loop) audio.loop = false;
+        loopButton.hidden = !canLoop;
         loopButton.disabled = !seekable;
         loopButton.textContent = 'ループ再生：' + (audio.loop ? 'オン' : 'オフ');
         loopButton.setAttribute('aria-pressed', String(audio.loop));
