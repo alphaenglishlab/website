@@ -1,0 +1,68 @@
+name: TOEIC dictation unified playback candidate regression
+on:
+  push:
+    branches: [qa/toeic-p2-dictation-unified-chrome-20261230]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+      - run: python -m pip install playwright==1.62.0
+      - run: |
+          cat > /tmp/check.py <<'PY'
+          import os, threading, http.server
+          from playwright.sync_api import sync_playwright
+          class Quiet(http.server.SimpleHTTPRequestHandler):
+              def log_message(self,*args): pass
+          srv=http.server.ThreadingHTTPServer(("127.0.0.1",8000),Quiet)
+          threading.Thread(target=srv.serve_forever,daemon=True).start()
+          with sync_playwright() as p:
+              b=p.chromium.launch(executable_path="/usr/bin/google-chrome",chromium_sandbox=True)
+              for width in [320,360]:
+                  for i in range(7,13):
+                      ctx=b.new_context(viewport={"width":width,"height":900},is_mobile=True,has_touch=True)
+                      page=ctx.new_page()
+                      page.goto("http://127.0.0.1:8000/toeic/dictation/part2/no%02d.html"%i)
+                      page.locator("#play-body").tap()
+                      page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>0.05")
+                      page.locator("#play-body").tap()
+                      page.wait_for_function("document.querySelector('audio').paused")
+                      page.locator("button[type=submit]").tap()
+                      assert page.locator(".result").inner_text()=="0 / 2 正解", (i,page.locator(".result").inner_text())
+                      page.locator(".listening-controls summary").tap()
+                      assert not page.locator(".lc-review").is_visible()
+                      assert page.locator(".lc-loop").is_visible()
+                      page.locator(".lc-loop").tap()
+                      assert page.locator("audio").evaluate("(a)=>a.loop")
+                      page.locator(".lc-rate").select_option("1.15")
+                      assert page.locator("audio").evaluate("(a)=>a.playbackRate")==1.15
+                      page.locator("#play-body").tap()
+                      page.wait_for_function("!document.querySelector('audio').paused")
+                      page.locator("#play-body").tap()
+                      page.locator(".lc-rate").select_option("0.85")
+                      page.wait_for_function("document.querySelector('audio').paused")
+                      page.wait_for_function("document.querySelector('audio').playbackRate===.85")
+                      assert page.locator(".lc-rate").input_value()=="0.85"
+                      page.locator(".lc-loop").tap()
+                      assert not page.locator("audio").evaluate("(a)=>a.loop")
+                      assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                      page.locator("#b1").fill("test")
+                      assert "変更" in page.locator(".result").inner_text()
+                      page.reload()
+                      assert page.locator("#b1").input_value()=="test"
+                      assert not page.locator(".lc-review").is_visible()
+                      assert not page.locator("#review").is_visible()
+                      print("PASS",width,i,flush=True)
+                      ctx.close()
+              b.close()
+          
+          PY
+          python /tmp/check.py
