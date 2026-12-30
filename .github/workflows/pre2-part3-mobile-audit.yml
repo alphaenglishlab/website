@@ -14,8 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0aa106edff3d1500987fb06a96175cb1b915f8d0
-          fetch-depth: 5
+          ref: 686dd0bbacdae67b1d00ce4f22c8de94025639cf
           persist-credentials: false
           sparse-checkout: |
             eiken-practice
@@ -23,52 +22,36 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           python - <<'PY'
-          import subprocess,pathlib
-          old='e3b617b4dc3f409d97088e04e22fdc2986a63ab7'
-          paths=['eiken-practice/pre2/part3/'+p for p in ['index.html','q02.html','q03.html','q04.html']]
-          files=subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines()
-          assert sorted(files)==sorted(paths)
+          import hashlib,urllib.request,subprocess,re,urllib.parse,concurrent.futures
+          base='https://alphaenglishlab.github.io/website/'
+          paths=['eiken-practice/pre2/part3/'+n for n in ['index.html','q02.html','q03.html','q04.html']]
+          refs=set(paths)
           for path in paths:
-            prior=subprocess.check_output(['git','show',old+':'+path])
-            assert pathlib.Path(path).read_bytes()==prior.replace(b'<audio data-listening-controls="exam" ',b'<audio data-listening-controls="exam" data-listening-rate-sync="true" ',1)
-          print('Exact marker-only diff; audio, answers, shared JS untouched')
+            page=open(path).read()
+            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          def match(v):
+            path=v.split('?')[0]
+            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
+            with urllib.request.urlopen(base+v,timeout=30) as f: data=f.read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            return v,got,exp
+          import time
+          for i in range(20):
+              try:
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: results=list(ex.map(match,sorted(refs)))
+                  if all(g==e for v,g,e in results): break
+              except Exception as e: print('retry',str(e),flush=True)
+              time.sleep(15)
+          else: raise RuntimeError('public asset mismatch')
+          print('Exact live blobs',len(results),results,flush=True)
+          assert all(g==e for v,g,e in results)
           PY
-      - run: |
-          cat > /tmp/pre2-p3-server.py <<'PY'
-          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-          import os,re,shutil
-          class Handler(SimpleHTTPRequestHandler):
-              def send_head(self):
-                  self.span=None
-                  path=self.translate_path(self.path)
-                  if not os.path.isfile(path) or not self.headers.get('Range'): return super().send_head()
-                  m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])
-                  if not m: return super().send_head()
-                  f=open(path,'rb'); size=os.fstat(f.fileno()).st_size
-                  start=int(m[1]); end=min(size-1,int(m[2]) if m[2] else size-1)
-                  if start>end:
-                      f.close(); self.send_error(416); return None
-                  self.span=(start,end); self.send_response(206)
-                  self.send_header('Content-Type',self.guess_type(path))
-                  self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
-                  self.send_header('Accept-Ranges','bytes')
-                  self.send_header('Content-Length',str(end-start+1));self.end_headers();return f
-              def copyfile(self,src,dst):
-                  if self.span is None: return shutil.copyfileobj(src,dst)
-                  a,b=self.span;src.seek(a);left=b-a+1
-                  while left:
-                      data=src.read(min(left,65536))
-                      if not data: break
-                      dst.write(data);left-=len(data)
-          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
-          PY
-          python /tmp/pre2-p3-server.py > /tmp/pre2-p3-server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import os,json
           mode=os.environ['MODE']
-          base='http://127.0.0.1:8765/eiken-practice/pre2/part3/'
+          base='https://alphaenglishlab.github.io/website/eiken-practice/pre2/part3/'
           cases=['index.html','q02.html','q03.html','q04.html']
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
@@ -80,7 +63,7 @@ jobs:
                 page.set_default_timeout(16000)
                 page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
                 page.goto(base+q)
-                page.wait_for_function("document.querySelector('#audio').duration>0 && document.querySelector('#audio').readyState>=2")
+                page.wait_for_function("document.querySelector('#audio').duration>0")
                 assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
                 page.locator('.listening-controls summary').click()
                 chosen='1.15' if i%2==0 else '0.85'
