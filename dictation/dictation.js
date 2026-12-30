@@ -83,18 +83,24 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const itemKey = key => storeKey + ':item:' + key;
   const saved = Object.create(null);
-  // Review snapshots are tab-local and never add an attempt or change persistence.
-  const gradedReviews = new Map();
+  // A submitted review is restored only for the same draft and current exercise.
+  // Recompute diagnostics instead of persisting scores or HTML.
   let displayedGradeKey = null;
+  const matches = (a,b) => Array.isArray(a) && a.length === b.length &&
+    a.every((value,i) => typeof value === 'string' && value === b[i]);
+  function makeReview(draft) {
+    return { version:1, text:current.text, targets:activeExercise.targets, draft:draft.slice() };
+  }
+  function gradeDraft(draft) {
+    return activeExercise.format==='cloze'
+      ? DictationGrade.gradeBlanks(activeExercise.targets,draft)
+      : DictationGrade.align(current.text,draft[0]);
+  }
   function restoreGradedReview() {
-    const key = attemptKey(), review = gradedReviews.get(key);
-    if (!review) return;
-    const draft = readAnswers();
-    if (draft.length !== review.draft.length || draft.some((value, i) => value !== review.draft[i])) {
-      gradedReviews.delete(key);
-      return;
-    }
-    result(review.output, false);
+    const p = progress(), review = p.submittedReview, draft = readAnswers();
+    if (!review || review.version !== 1 || review.text !== current.text ||
+        !matches(review.targets,activeExercise.targets) || !matches(p.draft,draft) || !matches(review.draft,draft)) return;
+    result(gradeDraft(draft), false);
   }
   let storageOk = true;
   function storageUnavailable() {
@@ -220,8 +226,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     const draft = loadDraft && Array.isArray(progress().draft) ? progress().draft : [];
     fields().forEach((input,i) => { input.value = typeof draft[i] === 'string' ? draft[i].slice(0,input.maxLength) : ''; });
     if (!loadDraft) {
-      gradedReviews.delete(attemptKey());
-      save({ draft: [] });
+      save({ draft: [], submittedReview: null });
     }
     displayedGradeKey = null;
     $('result').hidden = true;
@@ -424,19 +429,16 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
   window.addEventListener('storage', event => {
-    if (event.key === null || event.key === storeKey) gradedReviews.clear();
-    else if (event.key.startsWith(storeKey + ':item:')) gradedReviews.delete(event.key.slice((storeKey + ':item:').length));
     if (storageOk && current && (event.key === itemKey(attemptKey()) || event.key === storeKey)) record();
   });
   $('attempt').addEventListener('input', () => {
     if (current) {
-      gradedReviews.delete(attemptKey());
       if (displayedGradeKey === attemptKey() && !$('result').hidden) {
         // Keep the already revealed reference, but never show stale answer diagnostics.
         result(null, false);
         $('score').textContent = '入力を変更しました。もう一度採点してください。';
       }
-      save({ draft: readAnswers() });
+      save({ draft: readAnswers(), submittedReview: null });
     }
     $('notice').textContent = '';
   });
@@ -444,12 +446,9 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     event.preventDefault();
     if (!current) return;
     const drafts=readAnswers();
-    const output = activeExercise.format==='cloze'
-      ? DictationGrade.gradeBlanks(activeExercise.targets,drafts)
-      : DictationGrade.align(current.text,drafts[0]);
+    const output = gradeDraft(drafts);
     const p = progress();
-    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts }, p);
-    gradedReviews.set(attemptKey(), { draft: drafts.slice(), output });
+    save({ best: Math.max(p.best || 0, output.score), attempts: (Number(p.attempts) || 0) + 1, draft: drafts, submittedReview: makeReview(drafts) }, p);
     record();
     result(output);
   });
