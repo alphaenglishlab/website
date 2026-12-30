@@ -38,7 +38,8 @@ jobs:
           def url(i):return BASE+'practice.html?grade='+i.split('-')[0]
           async def choose(page,i):
               await page.locator('#question-picker button[value="'+i+'"]').wait_for()
-              if await page.locator('#item').input_value()!=i:await page.locator('#question-picker button[value="'+i+'"]').tap()
+              if await page.locator('#question-picker button[value="'+i+'"]').get_attribute('aria-pressed')!='true':await page.locator('#question-picker button[value="'+i+'"]').tap()
+              await expect(page.locator('#question-picker button[value="'+i+'"]')).to_have_attribute('aria-pressed','true')
           async def load(page,i):
               await page.goto(url(i))
               await choose(page,i)
