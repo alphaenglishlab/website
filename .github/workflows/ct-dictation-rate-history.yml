@@ -23,12 +23,13 @@ jobs:
           import subprocess,json,time
           srv=subprocess.Popen(['python','-m','http.server','8000'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);time.sleep(.5)
           with sync_playwright() as p:
-            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'],args=['--enable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
             print('Chrome',b.version,flush=True)
             for width in [320,360]:
               c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
               for q in [1,2,3,4]:
                 page=c.new_page()
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
                 page.goto('http://localhost:8000/common-test/q1a/dictation.html?q='+str(q))
                 page.locator('.listening-controls summary').click()
                 chosen='1.15' if q%2 else '0.85'
@@ -41,15 +42,15 @@ jobs:
                 page.locator('nav[aria-label="現在の位置"] a').first.click()
                 page.go_back(wait_until='load')
                 page.wait_for_timeout(350)
-                data=page.evaluate("""()=>({rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),title:document.querySelector('#question-title').textContent,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
+                data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),title:document.querySelector('#question-title').textContent,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
                 print(width,q,json.dumps(data,ensure_ascii=False),flush=True)
-                assert float(data['rate'])==data['actual']==1 and data['paused'] and data['loop']=='false' and not data['overflow'] and data['nav']=='back_forward'
+                assert data['persisted'] and float(data['rate'])==data['actual']==float(chosen) and data['paused'] and data['loop']=='true' and not data['overflow']
                 if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
                 page.locator('.lc-rate').select_option('1.25')
                 page.wait_for_function("document.querySelector('audio').playbackRate===1.25")
                 page.locator('#play').click()
                 page.wait_for_function("!document.querySelector('audio').paused")
-                page.locator('.lc-loop').click()
+                if page.locator('.lc-loop').get_attribute('aria-pressed')!='true': page.locator('.lc-loop').click()
                 assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
                 page.locator('#play').click()
                 page.wait_for_function("document.querySelector('audio').paused")
