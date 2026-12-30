@@ -222,8 +222,11 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       field.setAttribute('autocorrect','off');
       field.enterKeyHint = i+1<activeExercise.targets.length ? 'next' : 'done';
       field.setAttribute('aria-describedby','grading-info');
-      if (i+1<activeExercise.targets.length) field.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); blankFields[i+1]?.focus(); }
+      field.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (i+1<activeExercise.targets.length) blankFields[i+1]?.focus();
+        else $('attempt').requestSubmit();
       });
       box.append(label,field);
       passage.append(box);
