@@ -1,0 +1,165 @@
+name: Eiken dictation loop live Chrome
+on:
+  push:
+    branches:
+      - dot/qa-live-eiken-dictation-loop-20261230
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import hashlib,time,urllib.request,pathlib
+          base='https://alphaenglishlab.github.io/website/'
+          paths=['dictation/practice.html','dictation/dictation.js','assets/exam-listening-controls.js','assets/listening-controls.css','assets/toeic-question-picker.css']+['dictation/audio/'+x for x in ['3-01-levelled.wav','3-02-levelled.wav','3-03-levelled.wav','3-04-levelled.wav','pre2-01-levelled.wav','2-p1-02-a3d1c056b51b.wav','2-p1-04-9f23d24eef89.wav','2-p2-03-f8a5600358b3.wav']]
+          def gs(b):return hashlib.sha1(f'blob {len(b)}'.encode()+bytes([0])+b).hexdigest()
+          suffix={'dictation/dictation.js':'?v=loop-20261230','assets/exam-listening-controls.js':'?v=pause-rate-20261229','assets/listening-controls.css':'?v=touch-volume-shared-1','assets/toeic-question-picker.css':'?v=three-exam-picker-1'}
+          hashes={p:gs(pathlib.Path(p).read_bytes()) for p in paths}
+          assert hashes['dictation/practice.html']=='c7b0f1ece086dc51198c8ee1d0ee812ccaf1574b'
+          assert hashes['dictation/dictation.js']=='b87df6f4b209f617f59ace2aafd1656f2132a19b'
+          def live(p):
+              req=urllib.request.Request(base+p+suffix.get(p,''),headers={'Cache-Control':'no-cache','User-Agent':'Alpha English Lab QA'})
+              with urllib.request.urlopen(req,timeout=20) as f:return gs(f.read())
+          for attempt in range(45):
+              try:
+                  if all(live(p)==hashes[p] for p in paths[:2]):
+                      mismatch=[]
+                      for p in paths:
+                          got=live(p)
+                          if got!=hashes[p]:mismatch.append((p,hashes[p],got))
+                      if not mismatch:
+                          for p in paths:print('Exact served blob',p,hashes[p])
+                          break
+                      print('Waiting for served hashes',mismatch,flush=True)
+              except Exception as e: print('Waiting:',type(e).__name__,str(e),flush=True)
+              time.sleep(4)
+          else: raise SystemExit('Live candidate assets did not match')
+          PY
+          cat > /tmp/eikenloop.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          import time
+          from urllib.parse import quote
+          BASE="https://alphaenglishlab.github.io/website/dictation/practice.html"
+          LIVE="https://alphaenglishlab.github.io/website/dictation/practice.html"
+          def meta(p):
+              p.locator(".listening-controls summary").click()
+              p.wait_for_function("document.querySelector('#audio').duration > 0",timeout=15000)
+          def expect(p, js, timeout=5000):
+              p.wait_for_function(js,timeout=timeout)
+          def clip(p):
+              return p.locator("#audio").evaluate("(a)=>({src:a.getAttribute('src'),time:a.currentTime,dur:a.duration,paused:a.paused,loop:a.loop,rate:a.playbackRate})")
+          def endpos(p):
+              p.locator(".listening-controls input[type=range]").press("End")
+              expect(p,"document.querySelector('#audio').currentTime >= document.querySelector('#audio').duration - .35")
+          n=0
+          with sync_playwright() as pw:
+              b=pw.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              for w in (320,360):
+                  ctx=b.new_context(**{**pw.devices["Pixel 7"],"viewport":{"width":w,"height":900}})
+                  p=ctx.new_page()
+                  for grade in ("3","pre2","2"):
+                      p.goto(BASE+"?grade="+grade)
+                      p.locator("#question-picker button").first.wait_for()
+                      ids=p.locator("#question-picker button").evaluate_all("(bs)=>bs.map(b=>b.value)")
+                      for i,item in enumerate(ids):
+                          if i:
+                              p.locator("#question-picker button").nth(i).click()
+                              expect(p,"!document.querySelector('#audio').loop")
+                          if not p.locator(".listening-controls").evaluate("(e)=>e.open"):
+                              meta(p)
+                          else:
+                              expect(p,"document.querySelector('#audio').duration > 0",15000)
+                          q=p.locator("#loop-playback")
+                          assert q.is_visible() and q.is_enabled()
+                          assert q.get_attribute("aria-pressed")=="false"
+                          assert p.locator("#play").is_enabled() and p.locator("#repeat").is_enabled()
+                          assert p.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                          q.click()
+                          assert clip(p)["loop"] and q.get_attribute("aria-pressed")=="true"
+                          # One and exactly two buttons continue to use their existing routes.
+                          if i==0 and grade=="3":
+                              p.locator(".lc-rate").select_option("1.25")
+                              expect(p,"document.querySelector('#audio').playbackRate === 1.25")
+                              p.locator("#play").click()
+                              expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime > 2",10000)
+                              expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < 2",int(clip(p)['dur']*1000+7000))
+                              print('Real media loop wrapped',w,flush=True)
+                              q.click()
+                              assert not clip(p)["loop"]
+                              p.locator("#stop").click()
+                              expect(p,"document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < .1 && !document.querySelector('#play').disabled")
+                              q.click()
+                          p.locator("#repeat").click()
+                          expect(p,"!document.querySelector('#audio').paused")
+                          assert not clip(p)["loop"] and q.get_attribute("aria-pressed")=="false" and not q.is_enabled()
+                          p.locator("#stop").click()
+                          expect(p,"document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < .1 && !document.querySelector('#play').disabled")
+                          assert q.is_enabled()
+                          # Existing grade/translation still works for no input.
+                          p.locator("#grade").click()
+                          assert "0%" in p.locator("#score").inner_text()
+                          assert p.locator("#translation-panel").is_visible()
+                          # Grade the exact public cloze targets, then revisit with loop enabled.
+                          targets=p.evaluate("(id)=>{const x=window.AlphaDictation.find(y=>y.id===id);return x.blanks.map(b=>x.text.slice(b.start,b.end));}",item)
+                          for j,target in enumerate(targets):
+                              p.locator("#blank-"+str(j+1)).fill(target)
+                          p.locator("#grade").click()
+                          assert "100%" in p.locator("#score").inner_text()
+                          assert p.locator("#translation-panel").is_visible()
+                          q.click()
+                          assert clip(p)["loop"]
+                          if len(ids)>1:
+                              p.locator("#question-picker button").nth((i+1)%len(ids)).click()
+                              assert not clip(p)["loop"]
+                              p.locator("#question-picker button").nth(i).click()
+                          else:
+                              p.goto(BASE+"?grade=3")
+                              p.go_back()
+                          expect(p,"document.querySelector('#audio').paused && !document.querySelector('#audio').loop")
+                          assert p.locator("#score").is_visible() and "100%" in p.locator("#score").inner_text()
+                          assert p.locator("#translation-panel").is_visible()
+                          if not p.locator(".listening-controls").evaluate("(e)=>e.open"):
+                              meta(p)
+                          assert q.get_attribute("aria-pressed")=="false"
+                          q.click()
+                          assert clip(p)["loop"]
+                          n+=1
+                          print("PASS",w,grade,item,flush=True)
+                  if w in (320,360):
+                      p.goto(BASE+"?grade=3")
+                      meta(p)
+                      p.locator(".lc-rate").select_option("1.25")
+                      expect(p,"document.querySelector('#audio').playbackRate === 1.25")
+                      p.locator("#loop-playback").click()
+                      p.locator("#repeat").click()
+                      expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime > 2")
+                      expect(p,"document.querySelector('#audio').paused && document.querySelector('#audio').ended",20000)
+                      expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < 2",4000)
+                      expect(p,"document.querySelector('#audio').paused && !document.querySelector('#play').disabled && document.querySelector('#audio').currentTime < .1",20000)
+                      p.wait_for_timeout(1200)
+                      assert clip(p)["paused"] and not clip(p)["loop"] and clip(p)["time"]<.1
+                      print("Natural exactly-two completion and no third start",w,flush=True)
+                      p.locator("#loop-playback").click()
+                      p.locator("#play").click()
+                      expect(p,"!document.querySelector('#audio').paused")
+                      p.goto(BASE+"?grade=2")
+                      p.go_back()
+                      expect(p,"document.querySelector('#audio').paused && !document.querySelector('#audio').loop")
+                      assert p.locator("#loop-playback").get_attribute("aria-pressed")=="false"
+                      print("Loop source navigation/history reset",w,flush=True)
+                  ctx.close()
+              b.close()
+          assert n==16,n
+          print("PASS 16 live routes")
+          PY
+          python /tmp/eikenloop.py
