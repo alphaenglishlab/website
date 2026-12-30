@@ -271,7 +271,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   }
   picker.addEventListener('click', event => {
     const button = event.target.closest('button');
-    if (!button || button.value === selector.value) return;
+    if (!button || button.value === current?.id) return;
     selector.value = button.value;
     selectItem();
   });
@@ -356,7 +356,11 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     remaining = 0;
     active = stopping = false;
   });
-  window.addEventListener('pageshow', () => controls());
+  window.addEventListener('pageshow', () => {
+    // A fresh history entry can restore the hidden selector after initialization.
+    if (current && selector.value !== current.id && items.some(item => item.id === selector.value && item.level === $('level').value)) selectItem();
+    else controls();
+  });
   audio.addEventListener('ended', () => {
     if (!active) return;
     if (remaining > 0) {
