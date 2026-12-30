@@ -3,8 +3,18 @@
 const $=x=>document.getElementById(x), audio=$('audio');
 let active=null,fields=[],draftKey='',hasCurrentGrade=false;
 let nextQuestion=null,waitingToSwitch=false;
-const raw=(key)=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}};
-function save(){try{localStorage.setItem(draftKey,JSON.stringify(fields.map(x=>x.value)))}catch{}}
+const read=(key)=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
+const raw=(key)=>{const v=read(key);return Array.isArray(v)?v:[]};
+const values=()=>fields.map(x=>x.value);
+const gradeKey=()=>draftKey+':submitted:v1';
+const matches=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((v,i)=>typeof v==='string'&&v===b[i]);
+function clearSubmitted(){try{localStorage.removeItem(gradeKey())}catch{}}
+function persistSubmitted(draft){const review={version:1,en:active.en,blanks:active.blanks,draft};try{localStorage.setItem(gradeKey(),JSON.stringify(review))}catch{}}
+function restoreSubmitted(){
+ const draft=values(), review=read(gradeKey());
+ if(review&&review.version===1&&review.en===active.en&&matches(review.blanks,active.blanks)&&matches(read(draftKey),draft)&&matches(review.draft,draft))renderGrade(draft);
+}
+function save(){try{localStorage.setItem(draftKey,JSON.stringify(values()))}catch{}}
 function clearDiagnosis(){
  const list=$('diagnosis-list');list.replaceChildren();list.hidden=true;
  fields.forEach(f=>f.removeAttribute('aria-invalid'));
@@ -30,7 +40,7 @@ function showDiagnosis(result){
  list.hidden=!list.children.length;
 }
 function onInput(){
- save();
+ clearSubmitted();save();
  clearDiagnosis();
  if(!hasCurrentGrade)return;
  hasCurrentGrade=false;
@@ -60,6 +70,7 @@ function activate(item){
  $('next-row').hidden=!next;if(next)$('next-link').href=questionURL(next);
  document.querySelectorAll('#choices a').forEach(b=>b.removeAttribute('aria-current'));
  $('choice-'+item.n).setAttribute('aria-current','page');
+ restoreSubmitted();
 }
 // Keep the outgoing source until the player's existing quiet pause completes.
 function chooseQuestion(item){
@@ -102,13 +113,13 @@ ITEMS.forEach(q=>{
 $('next-link').onclick=e=>{const next=ITEMS[ITEMS.indexOf(active)+1];if(next)follow(e,next,true)};
 window.addEventListener('popstate',()=>chooseQuestion(fromURL()));
 $('play').onclick=async()=>{try{audio.currentTime=0;await audio.play()}catch{$('score').textContent='再生できませんでした。'}};
-$('grade').onclick=()=>{
- const values=fields.map(x=>x.value);
- const blank=values.every(v=>!DictationGrade.tokens(v).length);
- const r=active.blanks.length?DictationGrade.gradeBlanks(active.blanks,values):DictationGrade.align(active.en,values[0]);
+function renderGrade(draft){
+ const blank=draft.every(v=>!DictationGrade.tokens(v).length);
+ const r=active.blanks.length?DictationGrade.gradeBlanks(active.blanks,draft):DictationGrade.align(active.en,draft[0]);
  clearDiagnosis();showDiagnosis(r);
  hasCurrentGrade=true;$('score').textContent='正答率：'+r.score+'%'+(blank?'（未入力）':'');$('en').textContent=active.en;$('ja').textContent='（'+active.ja+'）';
- $('review').hidden=false;if(blank)$('review').open=true;save();
-};
+ $('review').hidden=false;if(blank)$('review').open=true;
+}
+$('grade').onclick=()=>{const draft=values();renderGrade(draft);save();persistSubmitted(draft);};
 activate(fromURL());
 })();
