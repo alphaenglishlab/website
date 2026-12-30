@@ -64,6 +64,7 @@ jobs:
                   assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
                   page.locator('nav[aria-label="現在の位置"] a').first.click()
                   page.go_back(wait_until='commit')
+                  page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate') && document.querySelector('#question-title').textContent.length>0")
                   page.wait_for_timeout(350)
                   data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),title:document.querySelector('#question-title').textContent,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
                   print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
