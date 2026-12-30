@@ -1,4 +1,4 @@
-name: Common Test Q1A dictation grade state QA
+name: Common Test Q1A dictation live grade state QA
 on:
   push:
     branches: [listening/common-q1a-dictation-grade-state-qa-20261230]
@@ -19,20 +19,25 @@ jobs:
       - name: Actual Chrome candidate and live baseline
         run: |
           python -m pip install playwright==1.62.0
-          python -m http.server 8765 --bind 127.0.0.1 >/tmp/qa-http.log 2>&1 &
           python - <<'PY'
           import asyncio, pathlib, subprocess, urllib.request,time
           from playwright.async_api import async_playwright,expect
           PUBLIC='https://alphaenglishlab.github.io/website/common-test/q1a/'
-          BASE='http://127.0.0.1:8765/common-test/q1a/'
+          BASE=PUBLIC
           OLD='593154fa4435a45bbfaaabd851dc3f829b892dfa'
           PATH='common-test/q1a/'
           def git(*a):return subprocess.check_output(['git',*a])
           assert pathlib.Path(PATH+'dictation.html').read_bytes().replace(b'submitted-state-20261230',b'clause-cloze-1')==git('show',OLD+':'+PATH+'dictation.html')
           for f in ['dict-data.js','align.js','listening-controls.js']+[f'dict-{i}.wav' for i in range(1,5)]:
               path=PATH+f;assert pathlib.Path(path).read_bytes()==git('show',OLD+':'+path)
-          for f in ['dict.js','dictation.html']:
-              assert urllib.request.urlopen(PUBLIC+f+'?qa=old-grade-20261230',timeout=20).read()==git('show',OLD+':'+PATH+f)
+          for attempt in range(40):
+              try:
+                  for f in ['dict.js','dictation.html','dict-data.js','align.js','listening-controls.js']+[f'dict-{i}.wav' for i in range(1,5)]:
+                      assert urllib.request.urlopen(PUBLIC+f+'?verify=grade-state-20261230-'+str(attempt),timeout=20).read()==pathlib.Path(PATH+f).read_bytes(),f
+                  print('PASS all nine published bytes match candidate',flush=True);break
+              except Exception as e:
+                  print('Waiting for deployed bytes',repr(e),flush=True);time.sleep(5)
+          else:raise RuntimeError('Deployment not ready')
           def url(base,i):return base+'dictation.html?q='+str(i)
           async def choose(page,i):
               await page.locator(f'#choice-{i}').tap()
@@ -118,13 +123,14 @@ jobs:
                   for i in range(1,5):
                       width=320 if i%2 else 360
                       ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
-                      page=await ctx.new_page();await page.goto(url(PUBLIC,i));item=await vals(page,i)
+                      await ctx.route('**/dict.js?*',lambda route:route.fulfill(body=git('show',OLD+':'+PATH+'dict.js').decode(),content_type='application/javascript'))
+                  page=await ctx.new_page();await page.goto(url(PUBLIC,i));item=await vals(page,i)
                       for k,t in enumerate(item['blanks']):await page.locator('#inputs input').nth(k).fill(t)
                       await page.locator('#grade').tap();await expect(page.locator('#score')).to_have_text('正答率：100%')
                       j=2 if i==1 else i-1
                       await choose(page,j);await choose(page,i)
                       await expect(page.locator('#review')).to_be_hidden();await expect(page.locator('#inputs input').first).to_have_value(item['blanks'][0])
-                      print('PASS old live bug',i,width,flush=True);await ctx.close()
+                      print('PASS old script control',i,width,flush=True);await ctx.close()
                   for cached in (False,True):
                       if cached:
                           await browser.close();browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'])
