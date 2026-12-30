@@ -1,0 +1,128 @@
+name: TOEIC Part 2 dictation loop live
+on:
+  push:
+    branches: [dot/qa-toeic-p2-dictation-loop-live-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            toeic/part2
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import pathlib, re, time, hashlib, urllib.request, subprocess
+          root='toeic/dictation/part2/'
+          paths={'assets/listening-controls.css','assets/toeic-question-picker.css','assets/exam-listening-controls.js',root+'dictation.js'}
+          for n in range(7,13):
+            html=root+f'no{n:02}.html'
+            source=pathlib.Path(html).read_text()
+            paths.add(html)
+            paths.add(root+re.search(r'<audio[^>]+src="([^"]+)"',source).group(1))
+            paths.add(root+re.search(r'<script src="(keys[^"]+)"',source).group(1))
+          paths=sorted(paths)
+          assert len(paths)==22, paths
+          for attempt in range(30):
+            wrong=[]
+            for path in paths:
+              try:
+                data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+path+'?qa=loop104-'+str(attempt),timeout=20).read()
+                actual=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+                target=subprocess.check_output(['git','hash-object',path],text=True).strip()
+                if actual!=target: wrong.append(path)
+              except Exception as e: wrong.append(path+' '+str(e))
+            if not wrong:
+              print('Live exact verified',len(paths),'blobs',flush=True)
+              for path in paths:print(path,subprocess.check_output(['git','hash-object',path],text=True).strip(),flush=True)
+              break
+            print('Waiting for Pages',wrong,flush=True)
+            time.sleep(5)
+          else:raise RuntimeError('Live assets did not match exact merged version')
+          PY
+      - run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            browser=p.chromium.launch(channel='chrome', chromium_sandbox=True)
+            print('Chrome',browser.version,flush=True)
+            cases=0
+            for width in (320,360):
+              for number in range(7,13):
+                context=browser.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=context.new_page()
+                page.goto(f'https://alphaenglishlab.github.io/website/toeic/dictation/part2/no{number:02}.html')
+                page.locator('.listening-controls summary').click()
+                page.wait_for_function("Number.isFinite(document.querySelector('audio').duration)")
+                loop=page.locator('.lc-loop')
+                assert loop.is_visible() and loop.is_enabled()
+                assert page.locator('#review').is_hidden()
+                assert page.locator('#play-body').inner_text()=='会話を再生'
+                assert loop.get_attribute('aria-pressed')=='false'
+                loop.click()
+                assert page.evaluate("document.querySelector('audio').loop")
+                assert loop.get_attribute('aria-pressed')=='true'
+                assert page.locator('#review').is_hidden()
+                assert page.evaluate("document.querySelector('audio').paused")
+                page.locator('#play-body').click()
+                page.wait_for_function("!document.querySelector('audio').paused")
+                page.locator('.lc-rate').select_option('1.15')
+                page.wait_for_function("document.querySelector('audio').playbackRate===1.15")
+                page.evaluate("document.querySelector('audio').currentTime=document.querySelector('audio').duration-.20")
+                page.wait_for_function("document.querySelector('audio').currentTime<2&&!document.querySelector('audio').paused")
+                assert page.locator('#review').is_hidden()
+                assert page.locator('form .result').inner_text()==''
+                first=page.locator('#b1')
+                first.fill('test')
+                first.focus()
+                first.dispatch_event('keydown',{'key':'Enter','keyCode':229,'which':229,'cancelable':True,'bubbles':True})
+                assert page.evaluate("document.activeElement.id")=='b1'
+                first.press('Enter')
+                assert page.evaluate("document.activeElement.id")=='b2'
+                assert page.locator('#review').is_hidden()
+                page.locator('#play-body').click()
+                page.wait_for_function("document.querySelector('audio').paused")
+                assert page.evaluate("document.querySelector('audio').loop")
+                assert page.locator('#play-body').inner_text()=='会話を再生'
+                for i,answer in enumerate(page.evaluate('keys.slice()')):
+                  page.locator(f'#b{i+1}').fill(answer)
+                page.locator('#b2').press('Enter')
+                assert page.locator('#review').is_visible()
+                assert page.locator('form .result').inner_text()=='2 / 2 正解'
+                assert page.locator('#play-body').inner_text()=='聞き直す'
+                assert page.evaluate("document.querySelector('audio').loop")
+                loop.click()
+                assert not page.evaluate("document.querySelector('audio').loop")
+                assert loop.get_attribute('aria-pressed')=='false'
+                assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                page.reload()
+                assert page.locator('#review').is_visible()
+                assert page.locator('form .result').inner_text()=='2 / 2 正解'
+                assert not page.evaluate("document.querySelector('audio').loop")
+                print(width,number,'pre-grade loop, real wrap, rate, IME, grade, review, reload and width passed',flush=True)
+                cases+=1
+                context.close()
+              # Existing exam behavior not affected; loop is locked until review.
+              context=browser.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+              page=context.new_page()
+              page.goto('https://alphaenglishlab.github.io/website/toeic/part2/no07.html')
+              # Timed exam hides the control disclosure before grading.
+              assert page.locator('.listening-controls summary').is_hidden()
+              assert page.locator('.lc-loop').is_hidden()
+              assert not page.evaluate("document.querySelector('audio').loop")
+              page.locator('#play').click()
+              page.wait_for_function("!document.querySelector('audio').paused")
+              assert page.locator('.lc-loop').is_hidden()
+              assert not page.evaluate("document.querySelector('audio').loop")
+              print(width,'exam control remains locked before and during playback',flush=True)
+              context.close()
+            assert cases==12
+            print('Live verified',cases,'plus two exam controls',flush=True)
+            browser.close()
+          PY
