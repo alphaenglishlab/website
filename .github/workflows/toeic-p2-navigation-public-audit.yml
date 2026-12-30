@@ -35,7 +35,8 @@ jobs:
           print('PASS exact published Git sources',len(paths),flush=True)
           async def fresh(page,i):
               await expect(page.locator('.question-picker [aria-current=page]')).to_have_text(f'第{i}問')
-              assert await page.evaluate('window.QUESTION.number')==i
+              await page.wait_for_function('window.QUESTION!==undefined')
+              assert int(await page.evaluate('window.QUESTION.number'))==i
               await expect(page.locator('#review')).to_be_hidden()
               await expect(page.locator('#score')).to_have_text('')
               await expect(page.locator('#play')).to_be_enabled()
