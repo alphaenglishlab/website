@@ -124,7 +124,7 @@ jobs:
                       width=320 if i%2 else 360
                       ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
                       await ctx.route('**/dict.js?*',lambda route:route.fulfill(body=git('show',OLD+':'+PATH+'dict.js').decode(),content_type='application/javascript'))
-                  page=await ctx.new_page();await page.goto(url(PUBLIC,i));item=await vals(page,i)
+                      page=await ctx.new_page();await page.goto(url(PUBLIC,i));item=await vals(page,i)
                       for k,t in enumerate(item['blanks']):await page.locator('#inputs input').nth(k).fill(t)
                       await page.locator('#grade').tap();await expect(page.locator('#score')).to_have_text('正答率：100%')
                       j=2 if i==1 else i-1
