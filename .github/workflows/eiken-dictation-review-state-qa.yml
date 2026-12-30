@@ -102,8 +102,8 @@ jobs:
                           await page.wait_for_timeout(600)
                           assert await page.locator('audio').evaluate('a=>a.paused&&Math.abs(a.playbackRate-.85)<.001')
                           await page.locator('nav a[href="./"]').tap()
-                          if cached:await page.evaluate('setTimeout(()=>history.back(),50)')
-                          else:await page.go_back(wait_until='domcontentloaded')
+                          await expect(page).to_have_url(BASE)
+                          await page.evaluate('setTimeout(()=>history.back(),100)')
                           await expect(page).to_have_url(url(i))
                           await page.wait_for_function('window.__shows.length>0')
                           shows=await page.evaluate('window.__shows')
@@ -153,8 +153,8 @@ jobs:
                           await browser.close()
                           browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'])
                       print('Chrome',browser.version,cached,flush=True)
-                      for off in range(0,len(ITEMS),4):
-                          group=ITEMS[off:off+4]
+                      for off in range(0,len(ITEMS),2):
+                          group=ITEMS[off:off+2]
                           results=await asyncio.gather(*(case(browser,i,cached) for i in group),return_exceptions=True)
                           for i,r in zip(group,results):
                               if isinstance(r,BaseException):print('FAIL',i,repr(r),flush=True)
