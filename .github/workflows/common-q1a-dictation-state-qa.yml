@@ -1,0 +1,136 @@
+name: Common Test Q1A dictation grade state QA
+on:
+  push:
+    branches: [listening/common-q1a-dictation-grade-state-qa-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            common-test/q1a
+            assets
+      - name: Actual Chrome candidate and live baseline
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 >/tmp/qa-http.log 2>&1 &
+          python - <<'PY'
+          import asyncio, pathlib, subprocess, urllib.request,time
+          from playwright.async_api import async_playwright,expect
+          PUBLIC='https://alphaenglishlab.github.io/website/common-test/q1a/'
+          BASE='http://127.0.0.1:8765/common-test/q1a/'
+          OLD='593154fa4435a45bbfaaabd851dc3f829b892dfa'
+          PATH='common-test/q1a/'
+          def git(*a):return subprocess.check_output(['git',*a])
+          assert pathlib.Path(PATH+'dictation.html').read_bytes().replace(b'submitted-state-20261230',b'clause-cloze-1')==git('show',OLD+':'+PATH+'dictation.html')
+          for f in ['dict-data.js','align.js','listening-controls.js']+[f'dict-{i}.wav' for i in range(1,5)]:
+              path=PATH+f;assert pathlib.Path(path).read_bytes()==git('show',OLD+':'+path)
+          for f in ['dict.js','dictation.html']:
+              assert urllib.request.urlopen(PUBLIC+f+'?qa=old-grade-20261230',timeout=20).read()==git('show',OLD+':'+PATH+f)
+          def url(base,i):return base+'dictation.html?q='+str(i)
+          async def choose(page,i):
+              await page.locator(f'#choice-{i}').tap()
+              await expect(page.locator('#question-title')).to_have_text(f'第{i}問')
+          async def vals(page,i):
+              return await page.evaluate("i=>ITEMS.find(q=>q.n===i)",i)
+          async def snap(page):
+              return await page.evaluate("()=>({score:document.querySelector('#score').textContent,diag:document.querySelector('#diagnosis-list').textContent,invalid:[...document.querySelectorAll('#inputs input')].map(x=>x.getAttribute('aria-invalid')),en:document.querySelector('#en').textContent,ja:document.querySelector('#ja').textContent})")
+          async def verify(page,s):
+              await expect(page.locator('#review')).to_be_visible()
+              assert await snap(page)==s,(await snap(page),s)
+          async def size(page):
+              assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),await page.evaluate('({w:innerWidth,s:document.documentElement.scrollWidth})')
+          async def run():
+              async with async_playwright() as p:
+                  async def case(browser,i,width,cached):
+                      ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
+                      await ctx.add_init_script("window.__shows=[];addEventListener('pageshow',e=>window.__shows.push(e.persisted))")
+                      page=await ctx.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                      try:
+                          async with page.expect_response(lambda r:r.url.endswith('dict.js?v=submitted-state-20261230') and r.ok) as resp:
+                              await page.goto(url(BASE,i))
+                          assert await (await resp.value).body()==pathlib.Path(PATH+'dict.js').read_bytes()
+                          item=await vals(page,i);targets=item['blanks'];fields=page.locator('#inputs input')
+                          key='private-dnc-q1a-draft-'+str(i)+(':'+item['draftVersion'] if 'draftVersion' in item else '')
+                          j=2 if i==1 else i-1
+                          for arr in (['',''],[targets[0],''],targets):
+                              for k,v in enumerate(arr):await fields.nth(k).fill(v)
+                              await page.locator('#grade').tap()
+                              score=await page.evaluate("([t,a])=>DictationGrade.gradeBlanks(t,a).score",[targets,arr])
+                              await expect(page.locator('#score')).to_have_text(f'正答率：{score}%'+('（未入力）' if arr==['',''] else ''))
+                              s=await snap(page);await size(page)
+                              if i<4:
+                                  await page.locator('#next-link').tap()
+                                  await expect(page.locator('#question-title')).to_have_text(f'第{i+1}問')
+                              else:await choose(page,j)
+                              await page.evaluate('history.back()')
+                              await expect(page.locator('#question-title')).to_have_text(f'第{i}問')
+                              await verify(page,s)
+                              await choose(page,j);await choose(page,i);await verify(page,s)
+                              await page.reload();await verify(page,s)
+                              for k,v in enumerate(arr):await expect(fields.nth(k)).to_have_value(v)
+                          # Play, seek, rewind, speed and volume actual controls; rapid question switch must not resume stale audio.
+                          await page.locator('#play').tap()
+                          await page.wait_for_function("!document.querySelector('#audio').paused")
+                          await page.locator('.listening-controls summary').tap()
+                          await page.locator('.lc-rate').select_option('1.15')
+                          await page.locator('.listening-volume input').fill('150')
+                          await expect(page.locator('.listening-volume output')).to_have_text('150%')
+                          await page.locator('.lc-back').tap()
+                          await page.locator('.lc-rate').select_option('0.85')
+                          await page.wait_for_timeout(600)
+                          assert await page.locator('#audio').evaluate('a=>Math.abs(a.playbackRate-.85)<.001')
+                          await page.locator(f'#choice-{j}').tap()
+                          await page.locator(f'#choice-{i}').tap()
+                          await expect(page.locator('#question-title')).to_have_text(f'第{i}問')
+                          await page.wait_for_timeout(600)
+                          assert await page.locator('#audio').evaluate("a=>a.paused&&a.getAttribute('src').endsWith('dict-"+str(i)+".wav')")
+                          await verify(page,s)
+                          # External document navigation, history restore, fresh direct visit.
+                          await page.goto(BASE+'index.html')
+                          await page.evaluate('setTimeout(()=>history.back(),100)')
+                          await expect(page).to_have_url(url(BASE,i));await page.wait_for_function('window.__shows.length>0')
+                          shows=await page.evaluate('window.__shows')
+                          assert (True in shows) if cached else (shows==[False]),shows
+                          await verify(page,s)
+                          await page.goto(url(BASE,j));await page.goto(url(BASE,i));await verify(page,s)
+                          await fields.first.fill('edited')
+                          await expect(page.locator('#score')).to_have_text('解答を変更しました。もう一度採点できます。')
+                          await choose(page,j);await choose(page,i)
+                          await expect(page.locator('#review')).to_be_hidden()
+                          await expect(fields.first).to_have_value('edited')
+                          good={'version':1,'en':item['en'],'blanks':targets,'draft':targets}
+                          for review in (None,{**good,'version':2},{**good,'en':'old'},{**good,'blanks':['wrong']},{**good,'draft':['wrong']}):
+                              await page.evaluate("([k,t,r])=>{localStorage.setItem(k,JSON.stringify(t));if(r===null)localStorage.removeItem(k+':submitted:v1');else localStorage.setItem(k+':submitted:v1',JSON.stringify(r))}",[key,targets,review])
+                              await page.reload();await expect(page.locator('#review')).to_be_hidden();await expect(fields.first).to_have_value(targets[0])
+                          await page.evaluate("k=>localStorage.setItem(k,'{}')",key);await page.reload()
+                          await expect(fields.first).to_have_value('');await expect(page.locator('#review')).to_be_hidden()
+                          await size(page);assert not errors,errors
+                          print('PASS candidate',i,width,'BFCache' if cached else 'fresh history',flush=True)
+                      finally:await ctx.close()
+                  browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-back-forward-cache'])
+                  for i in range(1,5):
+                      width=320 if i%2 else 360
+                      ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':width,'height':900}))
+                      page=await ctx.new_page();await page.goto(url(PUBLIC,i));item=await vals(page,i)
+                      for k,t in enumerate(item['blanks']):await page.locator('#inputs input').nth(k).fill(t)
+                      await page.locator('#grade').tap();await expect(page.locator('#score')).to_have_text('正答率：100%')
+                      j=2 if i==1 else i-1
+                      await choose(page,j);await choose(page,i)
+                      await expect(page.locator('#review')).to_be_hidden();await expect(page.locator('#inputs input').first).to_have_value(item['blanks'][0])
+                      print('PASS old live bug',i,width,flush=True);await ctx.close()
+                  for cached in (False,True):
+                      if cached:
+                          await browser.close();browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'])
+                      print('Chrome',browser.version,cached,flush=True)
+                      for i in range(1,5):
+                          await case(browser,i,320 if i%2==int(cached) else 360,cached)
+                  await browser.close()
+          asyncio.run(run())
+          PY
