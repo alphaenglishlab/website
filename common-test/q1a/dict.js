@@ -58,7 +58,17 @@ function activate(item){
  const holder=$('inputs');holder.replaceChildren();fields=[];let start=0;
  const add=(kind,i)=>{
   const f=document.createElement(kind);f.setAttribute('aria-label',kind==='textarea'?'英文全体':'空欄'+(i+1));
-  f.autocomplete='off';f.spellcheck=false;holder.append(f);fields.push(f);f.addEventListener('input',onInput);
+  f.autocomplete='off';f.spellcheck=false;f.autocapitalize='off';f.setAttribute('autocorrect','off');holder.append(f);fields.push(f);f.addEventListener('input',onInput);
+  // Match the Eiken cloze flow without changing full-text textarea Enter/newlines.
+  if(kind==='input'){
+   f.enterKeyHint=i+1<item.blanks.length?'next':'done';
+   f.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    if(fields[i+1])fields[i+1].focus();
+    else $('grade').click();
+   });
+  }
  };
  if(item.blanks.length)item.blanks.forEach((s,i)=>{const at=item.en.indexOf(s,start);holder.append(document.createTextNode(item.en.slice(start,at)));add('input',i);fields[i].type='text';start=at+s.length;if(i===item.blanks.length-1)holder.append(document.createTextNode(item.en.slice(start)));});
  else add('textarea',0);
