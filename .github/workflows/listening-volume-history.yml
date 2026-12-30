@@ -1,0 +1,105 @@
+name: Public listening volume history audit
+on:
+  push:
+    branches: [dot/qa-listening-volume-history-20261230]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e3b617b4dc3f409d97088e04e22fdc2986a63ab7
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            common-test/q1a
+            toeic/dictation/part2
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import hashlib,urllib.request,subprocess,re,urllib.parse,json
+          base='https://alphaenglishlab.github.io/website/'
+          refs=set()
+          pages=['dictation/practice.html','common-test/q1a/dictation.html']+['toeic/dictation/part2/no%02d.html'%i for i in range(7,13)]
+          for html in pages:
+            refs.add(html)
+            refs.update(urllib.parse.urljoin(html,v) for v in re.findall(r'(?:src|href)="([^"]+)"',open(html).read()) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          js=open('dictation/dictation.js').read()
+          items=json.loads(re.search(r'window.AlphaDictation=(.*?);\n',js,re.S).group(1))
+          refs.update('dictation/'+x['audio']['path'] for x in items if x['id']!='pre1-p2-01')
+          refs.update('common-test/q1a/dict-%d.wav'%i for i in range(1,5))
+          for v in sorted(refs):
+            exp=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            with urllib.request.urlopen(base+v,timeout=15) as f: data=f.read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            assert got==exp,(v,got,exp)
+          print('Exact live blobs',len(refs),flush=True)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          mode=os.environ['MODE']
+          base='https://alphaenglishlab.github.io/website/'
+          cases=[('Eiken','dictation/practice.html?grade='+l,q,'#play','#stop','nav[aria-label="現在の位置"] a') for l,q in [('3','3-01'),('3','3-02'),('3','3-03'),('3','3-04'),('pre2','pre2-01'),('2','2-p1-02'),('2','2-p1-04'),('2','2-p2-03')]]
+          cases += [('CT','common-test/q1a/dictation.html?q='+str(q),None,'#play','#play','nav[aria-label="現在の位置"] a') for q in range(1,5)]
+          cases += [('TOEIC','toeic/dictation/part2/no%02d.html'%q,None,'#play-body','#play-body','nav a') for q in range(7,13)]
+          script="""window._gains=[];const orig=AudioContext.prototype.createGain;AudioContext.prototype.createGain=function(...a){const x=orig.apply(this,a);window._gains.push(x);return x};window.addEventListener('pageshow',e=>window._persisted=e.persisted)"""
+          state="""()=>({persisted:window._persisted,slider:document.querySelector('.listening-volume input').value,readout:document.querySelector('.listening-volume output').textContent,aria:document.querySelector('.listening-volume input').getAttribute('aria-valuetext'),gains:window._gains.map(x=>x.gain.value),paused:document.querySelector('audio').paused,overflow:document.documentElement.scrollWidth>innerWidth})"""
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,flush=True)
+            failures=[]
+            for width in [320,360]:
+              c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+              selected=cases if width==360 else [cases[0],cases[8],cases[12]]
+              for kind,path,q,start,stop,nav in selected:
+                page=c.new_page()
+                page.add_init_script(script)
+                try:
+                  page.goto(base+path)
+                  if q: page.locator('#question-picker button[value="'+q+'"]').tap()
+                  page.locator(start).tap()
+                  page.wait_for_function("!document.querySelector('audio').paused")
+                  volume=page.locator('.listening-volume input')
+                  volume.press('End')
+                  page.wait_for_function("window._gains.length===2 && Math.abs(window._gains[1].gain.value-.75)<.01 && document.querySelector('.listening-volume output').textContent==='150%'")
+                  print('before',mode,width,kind,path,q,json.dumps(page.evaluate(state)),flush=True)
+                  page.locator(nav).last.tap()
+                  page.go_back(wait_until='commit')
+                  page.wait_for_function("window._persisted!==undefined && document.querySelector('.listening-volume input')")
+                  page.wait_for_timeout(350)
+                  s=page.evaluate(state)
+                  print('return',mode,width,kind,path,q,json.dumps(s),flush=True)
+                  expect='150' if mode=='cached' else '100'
+                  assert s['persisted']==(mode=='cached') and s['paused'] and not s['overflow'] and s['slider']==expect and s['readout']==s['aria']==expect+'%'
+                  page.locator(start).tap()
+                  page.wait_for_function("!document.querySelector('audio').paused")
+                  page.wait_for_function("v=>window._gains.length===2 && Math.abs(window._gains[1].gain.value-v)<.01",arg=float(expect)/200)
+                  volume=page.locator('.listening-volume input')
+                  volume.press('Home')
+                  page.wait_for_function("window._gains[1].gain.value<.01 && document.querySelector('.listening-volume output').textContent==='0%'")
+                  volume.press('End')
+                  page.wait_for_function("Math.abs(window._gains[1].gain.value-.75)<.01")
+                  page.locator('.listening-controls summary').tap()
+                  page.locator('.lc-rate').select_option('1.25')
+                  page.wait_for_function("document.querySelector('audio').playbackRate===1.25")
+                  page.wait_for_timeout(120)
+                  s2=page.evaluate(state)
+                  assert s2['slider']=='150' and s2['readout']=='150%' and abs(s2['gains'][1]-.75)<.01
+                  print('PASS',mode,width,kind,path,q,flush=True)
+                except Exception as e:
+                  print('FAIL',mode,width,kind,path,q,str(e),flush=True)
+                  failures.append((width,path,q,str(e)))
+                finally: page.close()
+              c.close()
+            b.close()
+            print('FAILURES',mode,json.dumps(failures),flush=True)
+          PY
