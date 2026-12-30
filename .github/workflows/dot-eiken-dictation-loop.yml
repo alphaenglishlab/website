@@ -67,9 +67,12 @@ jobs:
                           assert clip(p)["loop"] and q.get_attribute("aria-pressed")=="true"
                           # One and exactly two buttons continue to use their existing routes.
                           if i==0 and grade=="3":
-                              endpos(p)
+                              p.locator(".lc-rate").select_option("1.25")
+                              expect(p,"document.querySelector('#audio').playbackRate === 1.25")
                               p.locator("#play").click()
-                              expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < 2",10000)
+                              expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime > 2",10000)
+                              expect(p,"!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime < 2",int(clip(p)['dur']*1000+7000))
+                              print('Real media loop wrapped',w,flush=True)
                               q.click()
                               assert not clip(p)["loop"]
                               p.locator("#stop").click()
