@@ -50,6 +50,28 @@ jobs:
                   fields.last.press('Enter')
                   assert page.locator('#result').is_visible()
                   assert '0%' in page.locator('#score').inner_text()
+                  solutions=page.evaluate("""id=>{let item=window.AlphaDictation.find(i=>i.id===id);return DictationGrade.exercise(item).targets;}""",id)
+                  assert len(solutions)==fields.count()
+                  page.locator('#play').click()
+                  page.wait_for_function("!document.querySelector('audio').paused")
+                  page.locator('.listening-controls summary').click()
+                  page.locator('.lc-rate').select_option('1.15')
+                  for idx,expected in enumerate(solutions):
+                    fields.nth(idx).fill(expected)
+                  fields.last.focus()
+                  fields.last.dispatch_event('keydown',{'key':'Enter','keyCode':229,'which':229,'isComposing':False,'cancelable':True,'bubbles':True})
+                  assert 'もう一度' in page.locator('#score').inner_text()
+                  fields.last.press('Enter')
+                  assert '100%' in page.locator('#score').inner_text()
+                  page.locator('#stop').click()
+                  page.wait_for_function("document.querySelector('audio').paused")
+                  assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                  page.reload()
+                  page.locator('#question-picker button[value="'+id+'"]').click()
+                  assert '100%' in page.locator('#score').inner_text()
+                  assert fields.last.input_value()==solutions[-1]
+                  page.locator('#retry').click()
+                  assert page.locator('#result').is_hidden()
                   cases+=1
                 c.close()
             assert cases==16
