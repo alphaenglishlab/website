@@ -1,0 +1,102 @@
+name: Pre2 part 3 live mobile controls audit
+on:
+  push:
+    branches: [dot/qa-pre2-part3-mobile-20261231]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e3b617b4dc3f409d97088e04e22fdc2986a63ab7
+          persist-credentials: false
+          sparse-checkout: |
+            eiken-practice
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import hashlib,urllib.request,subprocess,re,urllib.parse,concurrent.futures
+          base='https://alphaenglishlab.github.io/website/'
+          paths=['eiken-practice/pre2/part3/'+n for n in ['index.html','q02.html','q03.html','q04.html']]
+          refs=set(paths)
+          for path in paths:
+            page=open(path).read()
+            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          def match(v):
+            path=v.split('?')[0]
+            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
+            with urllib.request.urlopen(base+v,timeout=30) as f: data=f.read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            return v,got,exp
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex: results=list(ex.map(match,sorted(refs)))
+          print('Exact live blobs',len(results),results,flush=True)
+          assert all(g==e for v,g,e in results)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          mode=os.environ['MODE']
+          base='https://alphaenglishlab.github.io/website/eiken-practice/pre2/part3/'
+          cases=['index.html','q02.html','q03.html','q04.html']
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,flush=True)
+            for width in [320,360]:
+              for i,q in enumerate(cases):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page()
+                page.set_default_timeout(16000)
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto(base+q)
+                page.wait_for_function("document.querySelector('#audio').duration>0")
+                assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
+                page.locator('.listening-controls summary').click()
+                page.locator('.lc-rate').select_option('1.15')
+                page.wait_for_function("document.querySelector('#audio').playbackRate===1.15")
+                page.locator('#start').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                key=page.locator('#quiz').get_attribute('data-key')
+                page.locator('input[name=ans][value="'+key+'"]').check()
+                assert page.locator('input[name=ans][value="'+key+'"]').is_checked()
+                volume=page.locator('.listening-volume input')
+                volume.focus()
+                volume.press('End')
+                page.wait_for_function("document.querySelector('.listening-volume output').textContent==='150%'")
+                page.wait_for_timeout(1000)
+                assert page.locator('.listening-volume output').inner_text()=='150%'
+                assert page.locator('.listening-volume p').is_hidden()
+                page.locator('.listening-controls input').evaluate("(el)=>{el.value=el.max;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}")
+                page.wait_for_function("!document.querySelector('#check').disabled")
+                page.locator('#check').click()
+                assert '正解です' in page.locator('#result').inner_text() and page.locator('#review').is_visible() and page.locator('#time').is_hidden()
+                # Advance via question navigation; history return must preserve completed grade only for same entry.
+                page.locator('.problem-nav a').first.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate')")
+                page.wait_for_timeout(350)
+                data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,loop:!!document.querySelector('.lc-loop'),volume:document.querySelector('.listening-volume output').textContent,volumeValue:document.querySelector('.listening-volume input').value,grade:document.querySelector('#result').textContent,review:!document.querySelector('#review').hidden,selected:document.querySelector('input[name=ans]:checked')?.value,overflow:document.documentElement.scrollWidth>innerWidth})""")
+                print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
+                assert data['persisted']==(mode=='cached') and data['paused'] and not data['overflow']
+                assert float(data['rate'])==data['actual'] and data['volume']==data['volumeValue']+'%'
+                assert data['grade']=='正解です。' and data['review'] and data['selected']==key
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-review').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('.lc-review').click()
+                page.wait_for_function("document.querySelector('#audio').paused")
+                page.locator('.lc-rate').select_option('0.85')
+                page.wait_for_timeout(300)
+                assert page.evaluate("document.querySelector('#audio').playbackRate")==.85
+                assert page.locator('.lc-rate').input_value()=='0.85'
+                c.close()
+            b.close()
+            print('8 mobile cases complete',mode,flush=True)
+          PY
