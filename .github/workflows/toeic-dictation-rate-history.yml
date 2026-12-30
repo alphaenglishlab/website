@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 707509e40de0a694a6e5f83c9448093da34d6bc2
+          ref: 10681bc2cd2f46ea6e05c4da830a39466a704968
           persist-credentials: false
           sparse-checkout: |
             toeic/dictation/part2
@@ -22,7 +22,32 @@ jobs:
             assets/listening-controls.css
             assets/toeic-question-picker.css
       - run: pip install playwright==1.62.0
-      - run: python -m http.server 8000 >/tmp/http.log 2>&1 &
+      - run: |
+          python - <<'PY'
+          import hashlib,urllib.request,subprocess,time,re,urllib.parse
+          base='https://alphaenglishlab.github.io/website/'
+          refs=set()
+          for q in range(7,13):
+            html='toeic/dictation/part2/no%02d.html'%q
+            refs.add(html)
+            page=open(html).read()
+            refs.update(urllib.parse.urljoin(html,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          refs=sorted(refs)
+          def match(v):
+            path=v.split('?')[0]
+            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
+            with urllib.request.urlopen(base+v,timeout=15) as f: data=f.read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            return v,got,exp
+          for i in range(20):
+            try:
+              results=[match(v) for v in refs]
+              if all(g==e for v,g,e in results): break
+            except Exception as e: print('retry',str(e),flush=True)
+            time.sleep(15)
+          else: raise RuntimeError('public asset mismatch')
+          print('Exact live blobs',len(results),results,flush=True)
+          PY
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
@@ -36,7 +61,7 @@ jobs:
               for q in range(7,13):
                 page=c.new_page()
                 page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
-                page.goto('http://127.0.0.1:8000/toeic/dictation/part2/no%02d.html'%q)
+                page.goto('https://alphaenglishlab.github.io/website/toeic/dictation/part2/no%02d.html'%q)
                 page.locator('.listening-controls summary').click()
                 chosen='1.15' if q%2 else '0.85'
                 page.locator('.lc-rate').select_option(chosen)
