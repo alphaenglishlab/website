@@ -33,7 +33,36 @@ jobs:
             assert pathlib.Path(path).read_bytes()==prior.replace(b'<audio data-listening-controls="exam" ',b'<audio data-listening-controls="exam" data-listening-rate-sync="true" ',1)
           print('Exact marker-only diff; audio, answers, shared JS untouched')
           PY
-      - run: python -m http.server 8765 --bind 127.0.0.1 > /tmp/pre2-p3-server.log 2>&1 &
+      - run: |
+          cat > /tmp/pre2-p3-server.py <<'PY'
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          import os,re,shutil
+          class Handler(SimpleHTTPRequestHandler):
+              def send_head(self):
+                  self.span=None
+                  path=self.translate_path(self.path)
+                  if not os.path.isfile(path) or not self.headers.get('Range'): return super().send_head()
+                  m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])
+                  if not m: return super().send_head()
+                  f=open(path,'rb'); size=os.fstat(f.fileno()).st_size
+                  start=int(m[1]); end=min(size-1,int(m[2]) if m[2] else size-1)
+                  if start>end:
+                      f.close(); self.send_error(416); return None
+                  self.span=(start,end); self.send_response(206)
+                  self.send_header('Content-Type',self.guess_type(path))
+                  self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+                  self.send_header('Accept-Ranges','bytes')
+                  self.send_header('Content-Length',str(end-start+1));self.end_headers();return f
+              def copyfile(self,src,dst):
+                  if self.span is None: return shutil.copyfileobj(src,dst)
+                  a,b=self.span;src.seek(a);left=b-a+1
+                  while left:
+                      data=src.read(min(left,65536))
+                      if not data: break
+                      dst.write(data);left-=len(data)
+          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+          PY
+          python /tmp/pre2-p3-server.py > /tmp/pre2-p3-server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
