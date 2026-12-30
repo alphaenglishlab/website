@@ -88,12 +88,33 @@ jobs:
                           p.locator("#grade").click()
                           assert "0%" in p.locator("#score").inner_text()
                           assert p.locator("#translation-panel").is_visible()
-                          # User switching item must clear loop and preserve normal state.
+                          # Grade the exact public cloze targets, then revisit with loop enabled.
+                          targets=p.evaluate("(id)=>{const x=window.AlphaDictation.find(y=>y.id===id);return x.blanks.map(b=>x.text.slice(b.start,b.end));}",item)
+                          for j,target in enumerate(targets):
+                              p.locator("#blank-"+str(j+1)).fill(target)
+                          p.locator("#grade").click()
+                          assert "100%" in p.locator("#score").inner_text()
+                          assert p.locator("#translation-panel").is_visible()
+                          q.click()
+                          assert clip(p)["loop"]
+                          if len(ids)>1:
+                              p.locator("#question-picker button").nth((i+1)%len(ids)).click()
+                              assert not clip(p)["loop"]
+                              p.locator("#question-picker button").nth(i).click()
+                          else:
+                              p.goto(BASE+"?grade=3")
+                              p.go_back()
+                          expect(p,"document.querySelector('#audio').paused && !document.querySelector('#audio').loop")
+                          assert p.locator("#score").is_visible() and "100%" in p.locator("#score").inner_text()
+                          assert p.locator("#translation-panel").is_visible()
+                          if not p.locator(".listening-controls").evaluate("(e)=>e.open"):
+                              meta(p)
+                          assert q.get_attribute("aria-pressed")=="false"
                           q.click()
                           assert clip(p)["loop"]
                           n+=1
                           print("PASS",w,grade,item,flush=True)
-                  if w==320:
+                  if w in (320,360):
                       p.goto(BASE+"?grade=3")
                       meta(p)
                       p.locator(".lc-rate").select_option("1.25")
@@ -106,7 +127,7 @@ jobs:
                       expect(p,"document.querySelector('#audio').paused && !document.querySelector('#play').disabled && document.querySelector('#audio').currentTime < .1",20000)
                       p.wait_for_timeout(1200)
                       assert clip(p)["paused"] and not clip(p)["loop"] and clip(p)["time"]<.1
-                      print("Natural exactly-two completion and no third start",flush=True)
+                      print("Natural exactly-two completion and no third start",w,flush=True)
                       p.locator("#loop-playback").click()
                       p.locator("#play").click()
                       expect(p,"!document.querySelector('#audio').paused")
@@ -114,7 +135,7 @@ jobs:
                       p.go_back()
                       expect(p,"document.querySelector('#audio').paused && !document.querySelector('#audio').loop")
                       assert p.locator("#loop-playback").get_attribute("aria-pressed")=="false"
-                      print("Loop source navigation/history reset",flush=True)
+                      print("Loop source navigation/history reset",w,flush=True)
                   ctx.close()
               b.close()
           assert n==16,n
