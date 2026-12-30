@@ -1,0 +1,77 @@
+name: TOEIC dictation keyboard QA
+on:
+  push:
+    branches: [dot/qa-toeic-dictation-keyboard-candidate-20261230]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+            .github/workflows/qa-toeic-dictation-keyboard-20261230.yml
+      - run: pip install playwright==1.62.0
+      - name: Real Chrome mobile keyboard regression
+        run: |
+          python -m http.server 8765 >/tmp/toeic-qa.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch(channel="chrome",headless=True,chromium_sandbox=True)
+              print("CHROME",browser.version,flush=True)
+              for width in [320,360]:
+                for n in range(7,13):
+                  context=browser.new_context(**{**p.devices["Pixel 7"],"viewport":{"width":width,"height":900}})
+                  page=context.new_page()
+                  url=f"http://127.0.0.1:8765/toeic/dictation/part2/no{n:02}.html"
+                  page.goto(url,wait_until="load")
+                  b1,b2=page.locator("#b1"),page.locator("#b2")
+                  assert b1.get_attribute("enterkeyhint")=="next" and b2.get_attribute("enterkeyhint")=="done"
+                  assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                  b1.focus()
+                  for props in [{"isComposing":True},{"keyCode":229}]:
+                    assert b1.evaluate("(e,p) => e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...p}))",props)
+                    assert page.evaluate("document.activeElement.id")=="b1"
+                    assert not page.locator("#review").is_visible()
+                  b1.press("Enter")
+                  assert page.evaluate("document.activeElement.id")=="b2"
+                  assert not page.locator("#review").is_visible()
+                  b2.press("Enter")
+                  assert page.locator(".result").text_content()=="0 / 2 正解"
+                  assert page.locator("#review").is_visible()
+                  answers=page.evaluate("keys")
+                  page.locator("#play-body").tap()
+                  page.wait_for_function("!document.querySelector('audio').paused")
+                  b1.fill(answers[0])
+                  b1.press("Enter")
+                  assert page.evaluate("document.activeElement.id")=="b2"
+                  assert page.locator(".result").text_content()=="解答を変更しました。もう一度採点できます。"
+                  b2.fill(answers[1])
+                  b2.press("Enter")
+                  assert page.locator(".result").text_content()=="2 / 2 正解"
+                  page.locator(".listening-controls summary").tap()
+                  page.locator(".lc-rate").select_option("1.15")
+                  page.wait_for_function("document.querySelector('audio').playbackRate===1.15")
+                  page.locator("#play-body").tap()
+                  page.wait_for_function("document.querySelector('audio').paused")
+                  page.reload()
+                  assert page.locator(".result").text_content()=="2 / 2 正解"
+                  assert [b1.input_value(),b2.input_value()]==answers
+                  nextn=8 if n==7 else 7
+                  page.goto(f"http://127.0.0.1:8765/toeic/dictation/part2/no{nextn:02}.html")
+                  page.go_back()
+                  assert page.locator(".result").text_content()=="2 / 2 正解"
+                  b1.fill("wrong")
+                  assert "もう一度" in page.locator(".result").text_content()
+                  page.locator("button[type=submit]").tap()
+                  assert page.locator(".result").text_content()=="1 / 2 正解"
+                  print("CANDIDATE PASS",width,n,"Enter blank/correct, IME synthetic, playback/rate/pause, reload/back/edit/button",flush=True)
+                  context.close()
+              browser.close()
+          PY
