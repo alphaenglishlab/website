@@ -1,0 +1,101 @@
+name: Eiken dictation keyboard audit
+on:
+  push:
+    branches: [dot/qa-eiken-dictation-ime-live-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import pathlib, hashlib, urllib.request, time, subprocess, re
+          paths=['dictation/practice.html','dictation/dictation.js','assets/toeic-question-picker.css','assets/listening-controls.css','assets/exam-listening-controls.js']
+          js=pathlib.Path('dictation/dictation.js').read_text()
+          paths+=['dictation/'+x for x in re.findall(r'"path":"(audio/[^"]+)"',js) if 'pre1' not in x]
+          assert len(paths)==13,len(paths)
+          for attempt in range(30):
+            mismatch=[]
+            for path in paths:
+              data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+path+'?qa=ime103-'+str(attempt),timeout=20).read()
+              actual=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+              target=subprocess.check_output(['git','hash-object',path],text=True).strip()
+              if actual!=target:mismatch.append(path)
+            if not mismatch:
+              print('Live exact matched',len(paths),'blobs',flush=True)
+              break
+            print('Waiting',mismatch,flush=True)
+            time.sleep(5)
+          else:raise Exception('Live assets mismatched')
+          PY
+      - run: |
+          python -m http.server 8765 > /tmp/eiken-audit-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome', chromium_sandbox=True)
+            print("Chrome",b.version)
+            cases=0
+            for width in (320,360):
+              for grade in ('3','pre2','2'):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page()
+                page.goto('https://alphaenglishlab.github.io/website/dictation/practice.html?grade='+grade)
+                page.locator('#question-picker button').first.wait_for()
+                ids=page.locator('#question-picker button').evaluate_all("(bs)=>bs.map(b=>b.value)")
+                for id in ids:
+                  page.locator('#question-picker button[value="'+id+'"]').click()
+                  fields=page.locator('.blank input')
+                  assert fields.count()>=2
+                  first=fields.first
+                  first.focus()
+                  first.dispatch_event('keydown',{'key':'Enter','keyCode':229,'which':229,'isComposing':False,'cancelable':True,'bubbles':True})
+                  focus=page.evaluate('document.activeElement.id')
+                  print(width,grade,id,'legacy IME synthetic Enter focus',focus,flush=True)
+                  assert focus=='blank-1'
+                  first.dispatch_event('keydown',{'key':'Enter','keyCode':13,'isComposing':True,'cancelable':True,'bubbles':True})
+                  assert page.evaluate('document.activeElement.id')=='blank-1'
+                  assert page.locator('#result').is_hidden()
+                  first.focus()
+                  first.press('Enter')
+                  assert page.evaluate('document.activeElement.id')=='blank-2'
+                  fields.last.focus()
+                  fields.last.press('Enter')
+                  assert page.locator('#result').is_visible()
+                  assert '0%' in page.locator('#score').inner_text()
+                  solutions=page.evaluate("""id=>{let item=window.AlphaDictation.find(i=>i.id===id);return DictationGrade.exercise(item).targets;}""",id)
+                  assert len(solutions)==fields.count()
+                  page.locator('#play').click()
+                  page.wait_for_function("!document.querySelector('audio').paused")
+                  page.locator('.listening-controls summary').click()
+                  page.locator('.lc-rate').select_option('1.15')
+                  for idx,expected in enumerate(solutions):
+                    fields.nth(idx).fill(expected)
+                  fields.last.focus()
+                  fields.last.dispatch_event('keydown',{'key':'Enter','keyCode':229,'which':229,'isComposing':False,'cancelable':True,'bubbles':True})
+                  assert 'もう一度' in page.locator('#score').inner_text()
+                  fields.last.press('Enter')
+                  assert '100%' in page.locator('#score').inner_text()
+                  page.locator('#stop').click()
+                  page.wait_for_function("document.querySelector('audio').paused")
+                  assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                  page.reload()
+                  page.locator('#question-picker button[value="'+id+'"]').click()
+                  assert '100%' in page.locator('#score').inner_text()
+                  assert fields.last.input_value()==solutions[-1]
+                  page.locator('#retry').click()
+                  assert page.locator('#result').is_hidden()
+                  cases+=1
+                c.close()
+            assert cases==16
+            print('candidate passed',cases)
+            b.close()
+          PY
