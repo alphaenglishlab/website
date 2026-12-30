@@ -78,8 +78,16 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   const $ = id => document.getElementById(id);
   const items = (window.AlphaDictation || []).filter(item => item.id !== 'pre1-p2-01'); // withdrawn; keep prior history/data intact
   const audio = $('audio'), answer = $('answer');
+  // Continuous practice is separate from the existing exactly-two-play mode.
+  // Place the switch beside speed and seek, not as another play button.
+  const loopButton = document.createElement('button');
+  loopButton.type = 'button';
+  loopButton.id = 'loop-playback';
+  loopButton.className = 'muted';
+  const loopRow = document.querySelector('#practice-card .listening-controls .lc-row');
+  (loopRow || $('stop').parentElement).append(loopButton);
   const storeKey = 'alpha-eiken-dictation-private-p3-preview-v1';
-  let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false;
+  let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false, repeatSession = false;
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const itemKey = key => storeKey + ':item:' + key;
   const saved = Object.create(null);
@@ -150,6 +158,9 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('play').disabled = !canPlay;
     $('repeat').disabled = !canPlay;
     $('stop').disabled = !active || stopping;
+    loopButton.disabled = !ready || stopping || repeatSession;
+    loopButton.setAttribute('aria-pressed', String(audio.loop));
+    loopButton.textContent = 'ループ再生：' + (audio.loop ? 'オン' : 'オフ');
     $('reveal').disabled = !$('result').hidden;
     if (sessionError) $('audio-status').textContent = '音声を再生できませんでした。接続を確認して、再生ボタンを押してください。';
     else if (!ready) $('audio-status').textContent = 'この問題の音声を読み込めませんでした。';
@@ -163,7 +174,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     remaining = 0;
     const finish = () => {
       if (sequence !== ticket) return;
-      active = stopping = false;
+      active = stopping = repeatSession = false;
       try { audio.currentTime = 0; } catch {}
       controls();
     };
@@ -286,6 +297,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   });
   function selectItem() {
     stop();
+    audio.loop = false;
     current = items.find(item => item.id === $('item').value);
     activeExercise = DictationGrade.exercise(current);
     renderExercise();
@@ -306,6 +318,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     renderPicker(choices);
     if (!choices.length) {
       ready = false;
+      audio.loop = false;
       stop();
       current = null;
       audio.removeAttribute('src');
@@ -343,6 +356,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     // A failed media resource remains failed until its selection is reset.
     if (audio.error) audio.load();
     active = true;
+    repeatSession = count === 2;
+    if (repeatSession) audio.loop = false;
     remaining = count - 1;
     const sequence = ++ticket;
     controls();
@@ -354,7 +369,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     ++ticket;
     clearTimeout(timer);
     remaining = 0;
-    active = stopping = false;
+    active = stopping = repeatSession = false;
+    audio.loop = false;
   });
   window.addEventListener('pageshow', () => {
     // A fresh history entry can restore the hidden selector after initialization.
@@ -430,6 +446,11 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   $('play').addEventListener('click', () => begin(1));
   $('repeat').addEventListener('click', () => begin(2));
   $('stop').addEventListener('click', () => stop(true));
+  loopButton.addEventListener('click', () => {
+    if (loopButton.disabled) return;
+    audio.loop = !audio.loop;
+    controls();
+  });
   $('retry').addEventListener('click', () => { resetAttempt(false); focusFirst(); });
   $('reveal').addEventListener('click', () => { if ($('result').hidden) result(null); });
   window.addEventListener('storage', event => {
