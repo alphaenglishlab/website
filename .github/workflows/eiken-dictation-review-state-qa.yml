@@ -1,0 +1,164 @@
+name: Eiken dictation review state QA
+on:
+  push:
+    branches: [listening/eiken-dictation-review-qa-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets
+      - name: Actual Chrome candidate and baseline
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m http.server 8765 --bind 127.0.0.1 >/tmp/qa-http.log 2>&1 &
+          python - <<'PY'
+          import asyncio, json, pathlib, subprocess, urllib.request, time
+          from playwright.async_api import async_playwright,expect
+          BASE='http://127.0.0.1:8765/dictation/'
+          OLD='f6eafe4a16bb249c3723c5224fd72fb313d7e108'
+          KEY='alpha-eiken-dictation-private-p3-preview-v1'
+          ITEMS=['3-01','3-02','3-03','3-04','pre2-01','2-p1-02','2-p1-04','2-p2-03']
+          def git(*a):return subprocess.check_output(['git',*a])
+          assert pathlib.Path('dictation/practice.html').read_bytes().replace(b'submitted-review-20261230',b'grading-state-20261229')==git('show',OLD+':dictation/practice.html')
+          oldjs=git('show',OLD+':dictation/dictation.js').decode()
+          newjs=pathlib.Path('dictation/dictation.js').read_text()
+          assert oldjs.split("  const saved =")[0]==newjs.split("  const saved =")[0]
+          for item in ['3-01-levelled','3-02-levelled','3-03-levelled','3-04-levelled','pre2-01-levelled','2-p1-02-a3d1c056b51b','2-p1-04-9f23d24eef89','2-p2-03-f8a5600358b3']:
+              path=f'dictation/audio/{item}.wav'
+              assert pathlib.Path(path).read_bytes()==git('show',OLD+':'+path)
+          def url(i):return BASE+'practice.html?grade='+i.split('-')[0]
+          async def choose(page,i):
+              await page.locator('#question-picker button[value="'+i+'"]').wait_for()
+              if await page.locator('#item').input_value()!=i:await page.locator('#question-picker button[value="'+i+'"]').tap()
+          async def load(page,i):
+              await page.goto(url(i))
+              await choose(page,i)
+          async def vals(page,i):
+              return await page.evaluate("i=>DictationGrade.exercise(window.AlphaDictation.find(x=>x.id===i)).targets",i)
+          async def snapshot(page):
+              return await page.evaluate("()=>Object.fromEntries(['score','counts','correct','translation','blank-responses','diff','record'].map(k=>[k,document.getElementById(k).textContent]))")
+          async def verify(page,s):
+              await expect(page.locator('#result')).to_be_visible()
+              await expect(page.locator('#translation-panel')).to_be_visible()
+              assert await snapshot(page)==s,(await snapshot(page),s)
+          async def clearResult(page):
+              await expect(page.locator('#result')).to_be_hidden()
+          async def run():
+              async with async_playwright() as p:
+                  async def case(browser,i,cached):
+                      ctx=await browser.new_context(**dict(p.devices['Pixel 7'],viewport={'width':360,'height':900}))
+                      await ctx.add_init_script("window.__shows=[];addEventListener('pageshow',e=>window.__shows.push(e.persisted))")
+                      page=await ctx.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                      try:
+                          async with page.expect_response(lambda r:r.url.endswith('dictation.js?v=submitted-review-20261230') and r.ok) as resp:
+                              await load(page,i)
+                          assert await (await resp.value).body()==pathlib.Path('dictation/dictation.js').read_bytes()
+                          targets=await vals(page,i); fields=page.locator('#cloze-passage input')
+                          assert targets and len(targets)==await fields.count()
+                          key=KEY+':item:'+i+':cloze:v1'
+                          # Score parity with unchanged pure grading and persistent counters for all three modes.
+                          for n in (0,1,2):
+                              arr=['']*len(targets) if n==0 else ([targets[0]]+['']*(len(targets)-1) if n==1 else targets)
+                              for j,v in enumerate(arr):await fields.nth(j).fill(v)
+                              await page.locator('#grade').tap()
+                              score=await page.evaluate("([t,a])=>DictationGrade.gradeBlanks(t,a).score",[targets,arr])
+                              await expect(page.locator('#score')).to_have_text(f'一致度：{score}%')
+                              s=await snapshot(page)
+                              assert f'採点済み：{n+1}回' in s['record'],s
+                              # Same-document selection when multiple questions exist; then fresh reload.
+                              other=await page.locator('#question-picker button').evaluate_all("(bs,i)=>bs.map(b=>b.value).find(v=>v!==i)||null",i)
+                              if other:
+                                  if await page.locator('#next-question').inner_text()=='次の問題へ':
+                                      await page.locator('#next-question').tap()
+                                  else:
+                                      await choose(page,other)
+                                  await choose(page,i)
+                                  await verify(page,s)
+                              await page.reload();await choose(page,i);await verify(page,s)
+                              for j,v in enumerate(arr):await expect(fields.nth(j)).to_have_value(v)
+                              assert await page.locator('audio').evaluate('a=>a.paused')
+                              # Fresh entrance via grade menu link.
+                              await page.locator('nav a[href="./"]').tap()
+                              # Real grade selection link.
+                              link=page.locator('a[href="practice.html?grade='+i.split('-')[0]+'"]')
+                              await link.first.tap();await choose(page,i);await verify(page,s)
+                          await page.locator('#play').tap()
+                          await page.wait_for_function("!document.querySelector('audio').paused")
+                          await page.locator('.listening-controls summary').tap()
+                          await page.locator('.lc-rate').select_option('1.15')
+                          await page.locator('.listening-volume input').fill('150')
+                          await expect(page.locator('.listening-volume output')).to_have_text('150%')
+                          await page.locator('#stop').tap()
+                          await page.locator('.lc-rate').select_option('0.85')
+                          await page.wait_for_timeout(600)
+                          assert await page.locator('audio').evaluate('a=>a.paused&&Math.abs(a.playbackRate-.85)<.001')
+                          await page.locator('nav a[href="./"]').tap()
+                          if cached:await page.evaluate('setTimeout(()=>history.back(),50)')
+                          else:await page.go_back(wait_until='domcontentloaded')
+                          await expect(page).to_have_url(url(i))
+                          await page.wait_for_function('window.__shows.length>0')
+                          shows=await page.evaluate('window.__shows')
+                          assert (True in shows) if cached else (shows==[False]),shows
+                          if cached:
+                              await expect(page.locator('.lc-rate')).to_have_value('0.85')
+                              await expect(page.locator('.listening-volume output')).to_have_text('150%')
+                          await choose(page,i);await verify(page,s)
+                          # Editing invalidates diagnostics, retry clears draft without dropping history.
+                          await fields.first.fill('edited')
+                          await expect(page.locator('#score')).to_have_text('入力を変更しました。もう一度採点してください。')
+                          await page.reload();await choose(page,i);await clearResult(page)
+                          await expect(fields.first).to_have_value('edited')
+                          await expect(page.locator('#record')).to_have_text(s['record'])
+                          await page.locator('#retry').tap();await clearResult(page)
+                          await expect(fields.first).to_have_value('')
+                          await page.reload();await choose(page,i);await clearResult(page)
+                          # Old and malformed/stale records should retain inputs/history without a submitted review.
+                          text=await page.evaluate("i=>window.AlphaDictation.find(x=>x.id===i).text",i)
+                          good={'version':1,'text':text,'targets':targets,'draft':targets}
+                          for review in [None,{**good,'version':2},{**good,'text':'old content'},{**good,'targets':['wrong']},{**good,'draft':['wrong']}]:
+                              await page.evaluate("([k,t,r])=>localStorage.setItem(k,JSON.stringify({attempts:7,best:100,draft:t,submittedReview:r}))",[key,targets,review])
+                              await page.reload();await choose(page,i);await clearResult(page)
+                              await expect(fields.first).to_have_value(targets[0])
+                              await expect(page.locator('#record')).to_have_text('採点済み：7回｜最高：100%')
+                          # Combined legacy record still readable.
+                          await page.evaluate("([k,old,i,t])=>{localStorage.removeItem(k);localStorage.setItem(old,JSON.stringify({[i+':cloze:v1']:{attempts:5,best:80,draft:t}}))}",[key,KEY,i,targets])
+                          await page.reload();await choose(page,i);await clearResult(page)
+                          await expect(page.locator('#record')).to_have_text('採点済み：5回｜最高：80%')
+                          assert not errors,errors
+                          print('PASS',i,'BFCache' if cached else 'fresh history',flush=True)
+                      finally:await ctx.close()
+                  browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-back-forward-cache'])
+                  # Actual old script: same-document works but fresh revisit loses diagnostics for each item.
+                  for i in ITEMS:
+                      ctx=await browser.new_context();await ctx.route('**/dictation.js?*',lambda route:route.fulfill(body=oldjs,content_type='application/javascript'))
+                      page=await ctx.new_page()
+                      await load(page,i);targets=await vals(page,i)
+                      for j,t in enumerate(targets):await page.locator('#cloze-passage input').nth(j).fill(t)
+                      await page.locator('#grade').click();await expect(page.locator('#score')).to_have_text('一致度：100%')
+                      await page.reload();await choose(page,i);await clearResult(page)
+                      await expect(page.locator('#cloze-passage input').first).to_have_value(targets[0])
+                      await expect(page.locator('#record')).to_have_text('採点済み：1回｜最高：100%')
+                      print('PASS old bug',i,flush=True);await ctx.close()
+                  for cached in (False,True):
+                      if cached:
+                          await browser.close()
+                          browser=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'])
+                      print('Chrome',browser.version,cached,flush=True)
+                      for off in range(0,len(ITEMS),4):
+                          group=ITEMS[off:off+4]
+                          results=await asyncio.gather(*(case(browser,i,cached) for i in group),return_exceptions=True)
+                          for i,r in zip(group,results):
+                              if isinstance(r,BaseException):print('FAIL',i,repr(r),flush=True)
+                          assert not any(isinstance(r,BaseException) for r in results),results
+                  await browser.close()
+          asyncio.run(run())
+          PY
