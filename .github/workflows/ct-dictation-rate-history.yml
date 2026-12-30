@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ad6e74ad8580f47a27d5e4ef53adaee0d6a9472e
+          ref: 1eee75fbe9f99f50f88c9e20b304b689a48da5c0
           persist-credentials: false
           sparse-checkout: |
             common-test/q1a
@@ -31,8 +31,9 @@ jobs:
                 page=c.new_page()
                 page.goto('http://localhost:8000/common-test/q1a/dictation.html?q='+str(q))
                 page.locator('.listening-controls summary').click()
-                page.locator('.lc-rate').select_option('1.15')
-                page.wait_for_function("document.querySelector('audio').playbackRate===1.15")
+                chosen='1.15' if q%2 else '0.85'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function("v=>document.querySelector('audio').playbackRate===Number(v)",arg=chosen)
                 page.locator('#play').click()
                 page.wait_for_function("!document.querySelector('audio').paused")
                 page.locator('.lc-loop').click()
@@ -42,6 +43,18 @@ jobs:
                 page.wait_for_timeout(350)
                 data=page.evaluate("""()=>({rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),title:document.querySelector('#question-title').textContent,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
                 print(width,q,json.dumps(data,ensure_ascii=False),flush=True)
+                assert float(data['rate'])==data['actual']==1 and data['paused'] and data['loop']=='false' and not data['overflow'] and data['nav']=='back_forward'
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-rate').select_option('1.25')
+                page.wait_for_function("document.querySelector('audio').playbackRate===1.25")
+                page.locator('#play').click()
+                page.wait_for_function("!document.querySelector('audio').paused")
+                page.locator('.lc-loop').click()
+                assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                page.locator('#play').click()
+                page.wait_for_function("document.querySelector('audio').paused")
+                page.locator('#grade').click()
+                assert '0%' in page.locator('#score').inner_text()
                 page.close()
               c.close()
             b.close()
