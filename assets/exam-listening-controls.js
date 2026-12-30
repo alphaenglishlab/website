@@ -588,6 +588,11 @@
           }
         });
       }
+      // A fresh document restored from history can get a stale select value
+      // independently of its media element. Reflect the actual rate only.
+      if (audio.dataset.listeningRateSync === 'true') requestAnimationFrame(() => {
+        if (!parked && !pending && !pauseDone) rate.value = String(audio.playbackRate);
+      });
       if (!parked) return;
       if (!audio.paused) audio.pause();
       parked = false;
