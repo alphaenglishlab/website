@@ -1,0 +1,90 @@
+name: Eiken dictation rate history regression
+on:
+  push:
+    branches: [dot/qa-eiken-dictation-rate-history-20261230]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 10681bc2cd2f46ea6e05c4da830a39466a704968
+          persist-credentials: false
+          sparse-checkout: |
+            dictation
+            assets/exam-listening-controls.js
+            assets/listening-controls.css
+            assets/toeic-question-picker.css
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import hashlib,urllib.request,subprocess,time,re,urllib.parse,json
+          base='https://alphaenglishlab.github.io/website/'
+          html='dictation/practice.html'
+          refs=set([html])
+          page=open(html).read()
+          refs.update(urllib.parse.urljoin(html,v) for v in re.findall(r'(?:src|href)="([^"]+)"',page) if v.split('?')[0].endswith(('.js','.css')))
+          js=open('dictation/dictation.js').read()
+          items=json.loads(re.search(r'window.AlphaDictation=(.*?);\n',js,re.S).group(1))
+          refs.update('dictation/'+x['audio']['path'] for x in items if x['id']!='pre1-p2-01')
+          refs=sorted(refs)
+          def match(v):
+            path=v.split('?')[0]
+            exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
+            with urllib.request.urlopen(base+v,timeout=15) as f: data=f.read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            return v,got,exp
+          for i in range(20):
+            try:
+              results=[match(v) for v in refs]
+              if all(g==e for v,g,e in results): break
+            except Exception as e: print('retry',str(e),flush=True)
+            time.sleep(15)
+          else: raise RuntimeError('public asset mismatch')
+          print('Exact live blobs',len(results),results,flush=True)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          mode=os.environ['MODE']
+          cases=[('3','3-01'),('3','3-02'),('3','3-03'),('3','3-04'),('pre2','pre2-01'),('2','2-p1-02'),('2','2-p1-04'),('2','2-p2-03')]
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,flush=True)
+            mismatches=0
+            for width in [320,360]:
+              c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+              for i,(level,q) in enumerate(cases):
+                page=c.new_page()
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto('https://alphaenglishlab.github.io/website/dictation/practice.html?grade='+level)
+                page.locator('#question-picker button[value="'+q+'"]').click()
+                page.wait_for_function("q=>document.querySelector('#audio').src.includes(q)",arg=q)
+                page.locator('.listening-controls summary').click()
+                chosen='1.15' if i%2 else '0.85'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function("v=>document.querySelector('#audio').playbackRate===Number(v)",arg=chosen)
+                page.locator('#play').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('#loop-playback').click()
+                assert page.locator('#loop-playback').get_attribute('aria-pressed')=='true'
+                page.locator('nav[aria-label="現在の位置"] a').last.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate') && document.querySelector('#loop-playback')")
+                page.wait_for_timeout(350)
+                data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,loop:document.querySelector('#loop-playback').getAttribute('aria-pressed'),selected:document.querySelector('#item').value,src:document.querySelector('#audio').src,picker:document.querySelector('#question-picker [aria-pressed=true]')?.value,overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
+                print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
+                assert data['persisted']==(mode=='cached') and data['paused'] and data['loop']=='false' and not data['overflow']
+                if float(data['rate'])!=data['actual']: mismatches+=1
+                page.close()
+              c.close()
+            b.close()
+            print('RATE_MISMATCHES',mode,mismatches,flush=True)
+          PY
