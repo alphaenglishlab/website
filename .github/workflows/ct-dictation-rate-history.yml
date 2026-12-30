@@ -29,7 +29,7 @@ jobs:
             path=v.split('?')[0]
             exp=subprocess.check_output(['git','rev-parse',f'HEAD:{path}'],text=True).strip()
             with urllib.request.urlopen(base+v,timeout=15) as f: data=f.read()
-            got=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\\0'+data).hexdigest()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
             return v,got,exp
           for i in range(20):
             try:
