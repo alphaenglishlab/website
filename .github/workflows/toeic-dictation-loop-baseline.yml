@@ -1,0 +1,54 @@
+name: TOEIC Part 2 dictation loop baseline
+on:
+  push:
+    branches: [dot/qa-toeic-p2-dictation-loop-baseline-20261230]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python -m http.server 8765 > /tmp/qa-server.log 2>&1 &
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+            browser=p.chromium.launch(channel='chrome', chromium_sandbox=True)
+            print('Chrome',browser.version,flush=True)
+            cases=0
+            for width in (320,360):
+              for number in range(7,13):
+                context=browser.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=context.new_page()
+                page.goto(f'http://localhost:8765/toeic/dictation/part2/no{number:02}.html')
+                page.locator('.listening-controls summary').click()
+                page.wait_for_function("Number.isFinite(document.querySelector('audio').duration)")
+                loop=page.locator('.lc-loop')
+                assert loop.count()==1
+                assert loop.is_hidden()
+                assert page.locator('#review').is_hidden()
+                page.locator('#play-body').click()
+                page.wait_for_function("!document.querySelector('audio').paused")
+                assert loop.is_hidden()
+                assert page.locator('#review').is_hidden()
+                page.locator('#b1').fill('test')
+                page.locator('#play-body').click()
+                page.wait_for_function("document.querySelector('audio').paused")
+                assert loop.is_hidden()
+                page.locator('button[type=submit]').click()
+                assert page.locator('#review').is_visible()
+                assert loop.is_visible()
+                print(width,number,'loop hidden until grading',flush=True)
+                cases+=1
+                context.close()
+            assert cases==12
+            print('Baseline reproduced',cases,flush=True)
+            browser.close()
+          PY
