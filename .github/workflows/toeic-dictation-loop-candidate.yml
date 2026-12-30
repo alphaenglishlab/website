@@ -83,10 +83,15 @@ jobs:
               context=browser.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
               page=context.new_page()
               page.goto('http://localhost:8765/toeic/part2/no07.html')
-              page.locator('.listening-controls summary').click()
+              # Timed exam hides the control disclosure before grading.
+              assert page.locator('.listening-controls summary').is_hidden()
               assert page.locator('.lc-loop').is_hidden()
               assert not page.evaluate("document.querySelector('audio').loop")
-              print(width,'exam control remains locked',flush=True)
+              page.locator('#play').click()
+              page.wait_for_function("!document.querySelector('audio').paused")
+              assert page.locator('.lc-loop').is_hidden()
+              assert not page.evaluate("document.querySelector('audio').loop")
+              print(width,'exam control remains locked before and during playback',flush=True)
               context.close()
             assert cases==12
             print('Candidate verified',cases,'plus two exam controls',flush=True)
