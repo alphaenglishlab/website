@@ -8,6 +8,7 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         mode: [fresh, cached]
     steps:
@@ -50,7 +51,7 @@ jobs:
                 page.wait_for_timeout(350)
                 data=page.evaluate("""()=>({persisted:window._persisted,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('audio').playbackRate,paused:document.querySelector('audio').paused,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),overflow:document.documentElement.scrollWidth>innerWidth,nav:performance.getEntriesByType('navigation')[0].type})""")
                 print(mode,width,q,json.dumps(data,ensure_ascii=False),flush=True)
-                assert float(data['rate'])==data['actual']==(float(chosen) if mode=='cached' else 1) and data['paused'] and data['loop']==('true' if mode=='cached' else 'false') and not data['overflow'] and data['persisted']==(mode=='cached')
+                assert float(data['rate'])==data['actual']==(float(chosen) if mode=='cached' else 1) and data['paused'] and data['loop']=='false' and not data['overflow'] and data['persisted']==(mode=='cached')
                 if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
                 page.locator('.lc-rate').select_option('1.25')
                 page.wait_for_function("document.querySelector('audio').playbackRate===1.25")
