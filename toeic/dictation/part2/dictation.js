@@ -24,7 +24,17 @@ x.forEach(input=>input.addEventListener('input',()=>{
  try{localStorage.removeItem(gradeKey);}catch{}
  try{localStorage.setItem(key,JSON.stringify(values()));}catch{}
 }));
-document.querySelector('form').addEventListener('submit',e=>{
+const form=document.querySelector('form');
+x.forEach((input,i)=>{
+ input.enterKeyHint=i<x.length-1?'next':'done';
+ input.addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||event.isComposing||event.keyCode===229)return;
+  event.preventDefault();
+  if(i<x.length-1)x[i+1].focus();
+  else form.requestSubmit();
+ });
+});
+form.addEventListener('submit',e=>{
  e.preventDefault();
  grade();
  try{
