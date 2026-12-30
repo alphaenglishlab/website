@@ -25,10 +25,11 @@ jobs:
             html=root+f'no{n:02}.html'
             source=pathlib.Path(html).read_text()
             paths.add(html)
-            paths.add(root+re.search(r'<audio[^>]+src="([^"]+)"',source).group(1))
-            paths.add(root+re.search(r'<script src="(keys[^"]+)"',source).group(1))
+            paths.add(root+re.search(r'<audio[^>]+src="([^"]+)"',source).group(1).split('?')[0])
+            paths.add(root+re.search(r'<script src="(keys[^"]+)"',source).group(1).split('?')[0])
           paths=sorted(paths)
           assert len(paths)==22, paths
+          assert all(pathlib.Path(path).is_file() for path in paths), paths
           for attempt in range(30):
             wrong=[]
             for path in paths:
