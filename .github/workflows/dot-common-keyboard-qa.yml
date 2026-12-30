@@ -80,9 +80,29 @@ jobs:
                       fields.nth(0).press('Enter')
                       assert fields.nth(1).evaluate('(x)=>document.activeElement===x')
                       assert not page.locator('audio').evaluate('(a)=>a.paused')
+                      page.locator('.listening-controls summary').click()
+                      page.locator('.lc-rate').select_option('0.85')
+                      page.wait_for_function("document.querySelector('audio').playbackRate===.85")
+                      page.wait_for_function("document.querySelector('audio').currentTime>.8")
+                      page.locator('.lc-back').click()
+                      page.wait_for_function("document.querySelector('audio').currentTime<.7")
                       page.locator('#play').click()
                       page.wait_for_function("document.querySelector('audio').paused")
-                      print(f'PASS width={width} question={n} blanks={count} correct+history+audio+IME',flush=True)
+                      print(f'PASS width={width} question={n} blanks={count} correct+history+audio+IME+rate+seek',flush=True)
+                  # Public items are all cloze; preserve textarea Enter by inserting a synthetic
+                  # QA-only full-text item into the local test's data response.
+                  def fixture(route):
+                      response=route.fetch()
+                      route.fulfill(response=response,body=response.text()+"\\nITEMS.push({n:5,en:'A simple test.',ja:'テスト',blanks:[]});")
+                  page.route('**/dict-data.js*',fixture)
+                  page.goto('http://127.0.0.1:8000/common-test/q1a/dictation.html?q=5')
+                  textarea=page.locator('#inputs textarea')
+                  textarea.fill('A')
+                  textarea.press('End')
+                  textarea.press('Enter')
+                  assert textarea.input_value()=='A\\n'
+                  assert page.locator('#score').inner_text()==''
+                  print(f'PASS width={width} synthetic full-text newline',flush=True)
                   ctx.close()
               b.close()
           PY
