@@ -26,7 +26,7 @@ jobs:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
             print('Chrome',b.version,flush=True)
             for width in [320,360]:
-              c=b.new_context(**p.devices['Pixel 7'],viewport={'width':width,'height':900})
+              c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
               for q in [1,2,3,4]:
                 page=c.new_page()
                 page.goto('http://localhost:8000/common-test/q1a/dictation.html?q='+str(q))
