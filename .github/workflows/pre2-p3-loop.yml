@@ -1,4 +1,4 @@
-name: Pre2 P3 post-grade loop regression
+name: Pre2 P3 post-grade loop live regression
 on:
   push:
     branches: [dot/qa-pre2-p3-loop-20261231]
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ded53e77289665a4f82554ee48a63822aef0d8ae
+          ref: 6a06aabf19ace8544c22efec2460ff994b538000
           fetch-depth: 6
           persist-credentials: false
           sparse-checkout: |
@@ -23,7 +23,7 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           python - <<'PY'
-          import pathlib, subprocess, hashlib, urllib.request, urllib.parse, re
+          import pathlib, subprocess, hashlib, urllib.request, urllib.parse, re, time
           old='686dd0bbacdae67b1d00ce4f22c8de94025639cf'
           paths=['eiken-practice/pre2/part3/'+p for p in ['index.html','q02.html','q03.html','q04.html']]
           assert sorted(subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines())==sorted(paths)
@@ -32,39 +32,19 @@ jobs:
             prior=subprocess.check_output(['git','show',old+':'+path])
             assert pathlib.Path(path).read_bytes()==prior.replace(b'data-listening-start="start"',b'data-listening-start="start" data-listening-unified-review="start"',1)
             refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',prior.decode()) if v.split('?')[0].endswith(('.js','.css','.wav')))
-          for v in sorted(refs):
+          def match(v):
             data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
             got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            expect=subprocess.check_output(['git','rev-parse',old+':'+v.split('?')[0]],text=True).strip()
-            assert got==expect,(v,got,expect)
-          print('Exact four HTML markers, prior live blobs',len(refs))
+            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            return got==expect
+          for attempt in range(20):
+            try:
+              if all(match(v) for v in sorted(refs)):break
+            except Exception as e:print('retry',str(e),flush=True)
+            time.sleep(15)
+          else:raise RuntimeError('public deployment asset mismatch')
+          print('Exact four HTML markers, merged live blobs',len(refs),flush=True)
           PY
-      - run: |
-          cat >/tmp/range_server.py <<'PY'
-          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-          import os,re
-          class Handler(SimpleHTTPRequestHandler):
-            def send_head(self):
-              req=self.headers.get('Range')
-              path=self.translate_path(self.path)
-              if not req or not os.path.isfile(path): return super().send_head()
-              n=os.path.getsize(path); m=re.fullmatch(r'bytes=(\d+)-(\d*)',req)
-              if not m: return super().send_head()
-              a=int(m[1]); b=min(n-1,int(m[2]) if m[2] else n-1)
-              if a>b: self.send_error(416);return
-              f=open(path,'rb');f.seek(a)
-              self.send_response(206);self.send_header('Content-Type',self.guess_type(path));self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {a}-{b}/{n}');self.send_header('Content-Length',str(b-a+1));self.end_headers()
-              self._left=b-a+1;return f
-            def copyfile(self,src,dst):
-              left=getattr(self,'_left',None)
-              if left is None:return super().copyfile(src,dst)
-              while left:
-                d=src.read(min(left,65536))
-                if not d:break
-                dst.write(d);left-=len(d)
-          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
-          PY
-          python /tmp/range_server.py >/tmp/server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           import os,json
@@ -75,12 +55,12 @@ jobs:
             print('Chrome',b.version,mode,flush=True)
             for width in [320,360]:
               for i,q in enumerate(['index.html','q02.html','q03.html','q04.html']):
-                for candidate in [False,True]:
+                for candidate in [True]:
                   if not candidate and mode=='cached': continue
                   c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                   page=c.new_page();page.set_default_timeout(16000)
                   page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
-                  base=('http://127.0.0.1:8765/' if candidate else 'https://alphaenglishlab.github.io/website/')+'eiken-practice/pre2/part3/'
+                  base='https://alphaenglishlab.github.io/website/'+'eiken-practice/pre2/part3/'
                   page.goto(base+q)
                   page.wait_for_function("document.querySelector('#audio').duration>0 && document.querySelector('#audio').readyState>=2")
                   assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
