@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '1ea36f9ea54fe01c4454c426771863bdd01955eb'
+          ref: '79d09d23974b1b5172c2221164a7516b36bc629c'
       - run: pip install playwright==1.62.0
       - run: |
           VARIANT=${{ matrix.variant }} MODE=${{ matrix.mode }} python - <<'PY'
@@ -28,9 +28,12 @@ jobs:
               for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
                   if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
           for v in sorted(assets):
-              if v.split('?')[0] in paths+['toeic/part3/app.js','toeic/part4/second/stage.js']:continue
-              data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
-              assert data==pathlib.Path(v.split('?')[0]).read_bytes(),v
+              expected=pathlib.Path(v.split('?')[0]).read_bytes()
+              for attempt in range(24):
+                  data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+                  if data==expected:break
+                  print('Waiting for Pages exact asset',v,attempt,flush=True);time.sleep(5)
+              assert data==expected,v
           print('Exact public assets',len(assets),flush=True)
           class Quiet(http.server.SimpleHTTPRequestHandler):
               def log_message(self,*args):pass
@@ -58,7 +61,7 @@ jobs:
                   finally:self._remaining=None
           server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Quiet)
           threading.Thread(target=server.serve_forever,daemon=True).start()
-          base=f'http://127.0.0.1:{server.server_port}/'
+          base='https://alphaenglishlab.github.io/website/'
           with sync_playwright() as p:
               b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
               print('Chrome',b.version,variant,mode,flush=True)
