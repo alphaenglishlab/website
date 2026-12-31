@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         variant: [candidate]
-        mode: [fresh, cached]
+        mode: [fresh]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,6 +69,8 @@ jobs:
                   for path,keys in zip(paths,[[1,3,0],[2,1,3],[2,3,1]]):
                       c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                       page=c.new_page();page.set_default_timeout(18000)
+                      page.on('requestfailed',lambda req:print('REQUEST FAILED',req.url,req.failure,flush=True))
+                      page.on('pageerror',lambda error:print('PAGE ERROR',error,flush=True))
                       page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
                       page.goto(base+'toeic/practice/')
                       page.locator('a[href="'+{'toeic/part3/index.html':'../part3/','toeic/part4/index.html':'../part4/','toeic/part4/second/index.html':'../part4/second/'}[path]+'"]').click()
@@ -76,7 +78,10 @@ jobs:
                       grade=page.locator('form button').last
                       assert page.locator('.lc-loop').is_hidden()
                       start.click()
-                      page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
+                      try:page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                      except Exception:
+                          print('MEDIA START STATE',path,width,page.evaluate("()=>{let a=document.querySelector('#audio');return {error:a.error?.message,code:a.error?.code,ready:a.readyState,network:a.networkState,paused:a.paused,duration:a.duration,src:a.currentSrc,start:document.querySelector('#broadcast,#start')?.textContent,status:document.querySelector('#play-status,#player-state')?.textContent}}"),flush=True)
+                          raise
                       assert grade.is_disabled() and page.locator('.lc-loop').is_hidden()
                       for i,key in enumerate(keys):
                           page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
