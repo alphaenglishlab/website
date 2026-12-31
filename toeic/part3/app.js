@@ -16,6 +16,11 @@ for (const form of document.querySelectorAll('form')) {
    history.replaceState(state,'');
   }catch{/* Native grading remains available if history is unavailable. */}
  }
+ const review=document.querySelector('#review');
+ review?.addEventListener('toggle',()=>{
+  const saved=history.state?.[historyKey];
+  if(!review.hidden && saved?.item===item && Array.isArray(saved.choices))setHistoryGrade({...saved,open:review.open});
+ });
  function render(chosen){
   let score=0,attempted=0;
   items.forEach((group,i)=>{
@@ -34,7 +39,7 @@ for (const form of document.querySelectorAll('form')) {
   const chosen=items.map(group=>group.querySelector('input:checked')?.value??null);
   if(!chosen.some(value=>value!==null)){status.textContent='選択肢を選んでください。';return;}
   render(chosen);
-  setHistoryGrade({item,choices:chosen});
+  setHistoryGrade({item,choices:chosen,open:!!review?.open});
  });
  form.addEventListener('change',()=>{
   setHistoryGrade(null);
@@ -49,6 +54,7 @@ for (const form of document.querySelectorAll('form')) {
      choices.some(value=>value!==null) && choices.every((value,i)=>value===null||inputs[i].some(input=>input.value===value))){
    inputs.forEach((group,i)=>group.forEach(input=>input.checked=input.value===choices[i]));
    render(choices);
+   if(review&&!review.hidden)review.open=prior.open===true;
    form.dataset.historyGradeRestored='true';
   }else setHistoryGrade(null);
  }
