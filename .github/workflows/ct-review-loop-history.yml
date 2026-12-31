@@ -1,0 +1,115 @@
+name: Common Test Q1A loop lifecycle regression
+on:
+  push:
+    branches: [dot/qa-ct-review-loop-history-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0d998ddd32170d6c87475a8e546458bc9cf11b18
+          persist-credentials: false
+          sparse-checkout: |
+            common-test
+            assets
+            material-navigation.css
+      - run: pip install playwright==1.62.0
+      - run: |
+          VARIANT=${{ matrix.variant }} MODE=${{ matrix.mode }} python - <<'PY'
+          import pathlib, subprocess, hashlib, urllib.request, urllib.parse, re, os, json, threading, http.server
+          from playwright.sync_api import sync_playwright
+          root=pathlib.Path('common-test/q1a')
+          paths=[root/x for x in ['q1.html','q2.html','q3.html','q4.html','continuous.html','dictation.html','index.html']]
+          refs=set(str(x) for x in paths)
+          for path in paths:
+            refs.update(urllib.parse.urljoin(str(path),v) for v in re.findall(r'(?:src|href)="([^"]+)"',path.read_text()) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          refs.update('common-test/q1a/dict-'+str(i)+'.wav' for i in range(1,5))
+          for v in sorted(refs):
+            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+            local=pathlib.Path(v.split('?')[0]).read_bytes()
+            assert data==local,(v,len(data),len(local))
+          print('Verified exact served assets',len(refs),flush=True)
+          variant=os.environ['VARIANT']; mode=os.environ['MODE']
+          control=root/'listening-controls.js'
+          source=control.read_text()
+          old="    window.addEventListener('pagehide', () => {\n      parked = true;\n      departure = null;\n      clearForDeparture();"
+          new=old.replace('      clearForDeparture();','      dropLoop();\n      clearForDeparture();')
+          assert source.count(old)==1
+          if variant=='candidate':control.write_text(source.replace(old,new))
+          # This local fixture is the checked-in public baseline plus exactly one candidate line.
+          class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self,*args):pass
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Quiet)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}/common-test/q1a/'
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,variant,mode,flush=True)
+            for width in [320,360]:
+              for i,q in enumerate(['q1.html','q2.html','q3.html','q4.html','continuous.html','dictation.html?q=1']):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page();page.set_default_timeout(16000)
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto(base+q)
+                d=q.startswith('dictation');cont=q=='continuous.html'
+                assert page.locator('.lc-loop').is_hidden()!=d,(q,'initial loop')
+                page.locator('#play').click()
+                page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
+                if not d:
+                  assert page.locator('.lc-loop').is_hidden()
+                  if cont:
+                    for j,key in enumerate([2,4,1,3],1):page.locator('input[name=q'+str(j)+'][value="'+str(key)+'"]').check()
+                  else:
+                    key=[2,4,1,3][i];page.locator('input[name=pick][value="'+str(key)+'"]').check()
+                  page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                  if cont:page.locator('#score').wait_for(state='visible')
+                  else:
+                    page.wait_for_function("!document.querySelector('#grade').disabled")
+                    page.locator('#grade').click()
+                  assert page.locator('#score').is_visible()
+                  if cont:assert '4/4問 正解' in page.locator('#result-points').inner_text()
+                  else:assert page.locator('#score').inner_text()=='正解です。'
+                else:
+                  page.locator('#grade').click()
+                  page.wait_for_function("!document.querySelector('#review').hidden")
+                page.locator('#audio').evaluate("(a)=>a.pause()")
+                if page.locator('.listening-controls').get_attribute('open') is None:page.locator('.listening-controls summary').click()
+                chosen='0.85' if (i+width//40)%2 else '1.15'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function('v=>document.querySelector("#audio").playbackRate===Number(v)',arg=chosen)
+                page.locator('.lc-loop').click()
+                assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                page.locator('#play').click()
+                page.wait_for_function("!document.querySelector('#audio').paused")
+                # Ordinary pause must preserve loop.
+                page.locator('#play').click();page.wait_for_function("document.querySelector('#audio').paused")
+                assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                page.locator('#play').click();page.wait_for_function("!document.querySelector('#audio').paused")
+                # Seek just before the loop window's endpoint; verify it wraps through real media events.
+                page.evaluate("""()=>{let a=document.querySelector('#audio');let s=JSON.parse(a.dataset.listeningSegments||'[]');let at=a.currentTime;let w=s.find(([start,end],i)=>at>=start&&at<(s[i+1]?.[0]??a.duration+.01));a.currentTime=(w?w[1]:a.duration)-.16}""")
+                page.wait_for_function("""()=>{let a=document.querySelector('#audio');let s=JSON.parse(a.dataset.listeningSegments||'[]');return !a.paused&&(!s.length?a.currentTime<1.5:s.some(([start,end])=>a.currentTime>=start&&a.currentTime<start+1.5))}""")
+                score=page.locator('#score').inner_text()
+                page.locator('a[href="index.html"]').first.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-loop')")
+                page.wait_for_timeout(400)
+                result=page.evaluate("""()=>({persisted:window._persisted,nav:performance.getEntriesByType('navigation')[0]?.type,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,score:document.querySelector('#score').textContent,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed'),review:!document.querySelector('#'+(document.querySelector('#review')?'review':'review-1')).hidden,selected:[...document.querySelectorAll('#quiz input:checked')].map(e=>e.value),overflow:document.documentElement.scrollWidth>innerWidth})""")
+                print(variant,mode,width,q,json.dumps(result,ensure_ascii=False),flush=True)
+                assert result['persisted']==(mode=='cached') and result['paused'] and result['review'] and not result['overflow']
+                if mode=='fresh':assert result['nav']=='back_forward'
+                assert result['loop']==('true' if mode=='cached' and variant=='baseline' else 'false')
+                assert float(result['rate'])==result['actual']==(float(chosen) if mode=='cached' else 1)
+                if not d:assert result['selected']==([str(k) for k in [2,4,1,3]] if cont else [str(key)])
+                assert page.locator('#score').inner_text()==score
+                c.close()
+            b.close()
+          server.shutdown()
+          PY
