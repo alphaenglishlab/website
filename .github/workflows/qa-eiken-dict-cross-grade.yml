@@ -64,6 +64,7 @@ jobs:
                   a=await state();assert a['answers'][0]=='unrelated' and a['resultHidden'] and '100%' in a['record'],a
                   print('EDIT INVALIDATION AND NEXT/PICKER',a,flush=True)
                   await fill();await page.locator('#grade').click();assert '100%' in await page.locator('#score').inner_text()
+                  if not await page.locator('.listening-controls').evaluate('(e)=>e.open'):await page.locator('.listening-controls summary').click()
                   await page.locator('#loop-playback').click()
                   await page.locator('#play').click()
                   await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime>.2")
