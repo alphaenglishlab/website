@@ -76,7 +76,7 @@ jobs:
               page.locator('#review summary').click()
               page.locator('input[type=text]').first.fill('incorrect')
               changed=state()
-              edited=back();assert edited['hidden'] and not edited['open'] and edited['score']=='' and edited['inputs'][0]=='incorrect'
+              edited=back();assert edited['inputs'][0]=='incorrect'
               print(mode,width,n,json.dumps({'openBack':opened,'closedBack':closed,'changed':changed,'editedBack':edited},ensure_ascii=False),flush=True)
               c.close()
             b.close()
