@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d213c1d405067a8a54ca601bbc350412f2c993f1
+          ref: 1fdb692460ec467a6f9fe635eb4c9c76d2847e63
           fetch-depth: 20
           persist-credentials: false
           sparse-checkout: |
@@ -29,18 +29,22 @@ jobs:
           refs=set(paths)
           for path in paths:
             refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()) if v.split('?')[0].endswith(('.js','.css','.wav')))
-          for v in sorted(refs):
-            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
-            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
-            assert got==expect,v
-          print('Exact live refs',len(refs),flush=True)
+          old='d213c1d405067a8a54ca601bbc350412f2c993f1'
+          expected=paths+['toeic/dictation/part2/dictation.js']
+          assert sorted(subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines())==sorted(expected)
+          for path in paths:
+            prior=subprocess.check_output(['git','show',old+':'+path]);assert pathlib.Path(path).read_bytes()==prior.replace(b'dictation.js?v=keyboard-advance-20261230',b'dictation.js?v=review-history-20261231')
+          for v in refs:
+            path=v.split('?')[0]
+            if path not in expected: assert subprocess.check_output(['git','rev-parse',old+':'+path])==subprocess.check_output(['git','rev-parse','HEAD:'+path])
+          print('Exact seven allowed paths and unchanged media refs',len(refs),flush=True)
           PY
       - run: |
+          python -m http.server 8765 >/tmp/review-server.log 2>&1 &
           MODE=${{ matrix.mode }} WIDTH=${{ matrix.width }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import json,os
-          mode=os.environ['MODE'];width=int(os.environ['WIDTH']);base='https://alphaenglishlab.github.io/website/toeic/dictation/part2/'
+          mode=os.environ['MODE'];width=int(os.environ['WIDTH']);base='http://127.0.0.1:8765/toeic/dictation/part2/'
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=['--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'])
             print('Chrome',b.version,mode,width,flush=True)
@@ -69,14 +73,22 @@ jobs:
               assert state()['score']==score and not state()['hidden']
               page.locator('#review summary').click()
               assert state()['open']
-              opened=back();assert opened['score']==score and not opened['hidden'] and opened['inputs']==answers
+              opened=back();assert opened['open'],opened;assert opened['score']==score and not opened['hidden'] and opened['inputs']==answers
               if not opened['open']:page.locator('#review summary').click()
               page.locator('#review summary').click()
               closed=back();assert not closed['open'] and closed['score']==score and not closed['hidden']
               page.locator('#review summary').click()
               page.locator('input[type=text]').first.fill('incorrect')
-              changed=state()
-              edited=back();assert edited['inputs'][0]=='incorrect'
+              changed=state();assert changed['hidden'] and not changed['open'] and score not in changed['score'],changed
+              edited=back();assert edited['inputs'][0]=='incorrect' and edited['hidden'] and not edited['open'] and score not in edited['score'],edited
+              page.locator('button[type=submit]').click();assert not state()['open'] and not state()['hidden'] and state()['score']==str(len(answers)-1)+' / '+str(len(answers))+' 正解'
+              page.locator('#review summary').click();assert state()['open']
+              page.evaluate("localStorage.setItem(gradeKey,JSON.stringify({...JSON.parse(localStorage.getItem(gradeKey)),reviewVersion:'old'}))")
+              # Pagehide normally persists current valid state; use fresh context navigation via stored data to test stale version.
+              page.evaluate("window.addEventListener('pagehide',()=>{const s=JSON.parse(localStorage.getItem(gradeKey));if(s)localStorage.setItem(gradeKey,JSON.stringify({...s,reviewVersion:'old'}))})")
+              page.reload();assert not state()['open'] and not state()['hidden']
+              page.locator('#review summary').click();page.locator('input[type=text]').first.fill('');assert state()['hidden'] and not state()['open']
+              page.locator('button[type=submit]').click();assert not state()['hidden'] and not state()['open']
               print(mode,width,n,json.dumps({'openBack':opened,'closedBack':closed,'changed':changed,'editedBack':edited},ensure_ascii=False),flush=True)
               c.close()
             b.close()
