@@ -1,0 +1,130 @@
+name: Eiken dictation early-interaction regression
+on:
+  push:
+    branches: [qa/eiken-dictation-init-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ['3-01','3-02','3-03','3-04','pre2-01','2-p1-02','2-p1-04','2-p2-03','5','4','pre2plus','pre1','1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '6b9e3bd496f84cf1f47c1b1782ddeb3ddf83ba8d'
+          fetch-depth: 8
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          ITEM=${{ matrix.item }} python - <<'PY'
+          import asyncio,os,pathlib,re,subprocess,urllib.request,urllib.parse,json
+          from playwright.async_api import async_playwright
+          live='https://alphaenglishlab.github.io/website/'
+          parent='299aecae669aa907287f24d1edf46214b261d143'
+          item=os.environ['ITEM'];level=item.split('-')[0];available='-' in item
+          path='dictation/practice.html';script='dictation/dictation.js'
+          url=live+path+'?grade='+level
+          def old(p):return subprocess.check_output(['git','show',parent+':'+p])
+          assets={path}
+          for v in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
+              if v.split('?')[0].endswith(('.js','.css')):assets.add(urllib.parse.urljoin(path,v))
+          data=json.loads(re.search(r'window.AlphaDictation=(.*?);\n',old(script).decode(),re.S).group(1))
+          assets.update('dictation/'+x['audio']['path'] for x in data if x['id']!='pre1-p2-01' and x['level']==level)
+          for v in assets:
+              assert urllib.request.urlopen(live+v,timeout=30).read()==old(v.split('?')[0]),v
+          print('EXACT BASE',len(assets),item,flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required','--disable-features=BackForwardCache'])
+                  print('Chrome',b.version,flush=True)
+                  for width in [320,360]:
+                      for variant in ['base','candidate','ordinary']:
+                          ctx=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                          page=await ctx.new_page();page.set_default_timeout(20000)
+                          await page.add_init_script("""window._earlySubmit=0;window._early=true;document.addEventListener('submit',e=>{if(window._early){window._earlySubmit++;e.preventDefault();}},true);""")
+                          hold=asyncio.Event(); requested=asyncio.Event()
+                          delayed=variant!='ordinary'
+                          async def js(route):
+                              if delayed:
+                                  requested.set();await hold.wait()
+                              if variant=='base':
+                                  response=await route.fetch();code=await response.body()
+                                  assert code==old(script)
+                                  await route.fulfill(response=response,body=code)
+                              else:await route.fulfill(status=200,content_type='text/javascript; charset=utf-8',body=pathlib.Path(script).read_bytes())
+                          async def html(route):await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=pathlib.Path(path).read_bytes())
+                          await page.route(re.compile(re.escape(live+script)+r'(?:\?.*)?$'),js)
+                          if variant!='base':await page.route(re.compile(re.escape(live+path)+r'(?:\?.*)?$'),html)
+                          await page.goto(url,wait_until='commit')
+                          play=page.locator('#play');grade=page.locator('#grade');reveal=page.locator('#reveal');retry=page.locator('#retry');nextbtn=page.locator('#next-question')
+                          media=page.locator('#audio');result=page.locator('#result');score=page.locator('#score')
+                          if delayed:
+                              await asyncio.wait_for(requested.wait(),20);await grade.wait_for(state='visible')
+                              pre=await page.evaluate("""()=>Object.fromEntries(['play','repeat','stop','grade','reveal','retry','next-question','answer'].map(id=>[id,document.getElementById(id).disabled]))""")
+                              assert all(pre[k] for k in ['play','repeat','stop']),pre
+                              assert all(pre[k]==(variant=='candidate') for k in ['grade','reveal','retry','next-question','answer']),pre
+                              for button in [grade,reveal,retry]:
+                                  await button.scroll_into_view_if_needed();box=await button.bounding_box()
+                                  await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                              await page.wait_for_timeout(100)
+                              assert await page.evaluate('window._earlySubmit')==(1 if variant=='base' else 0)
+                              assert not await result.is_visible()
+                              assert await media.evaluate('(a)=>a.paused && a.currentTime==0')
+                              print('EARLY',variant,item,width,pre,flush=True)
+                              hold.set()
+                          await page.wait_for_load_state('domcontentloaded')
+                          await page.evaluate('window._early=false')
+                          delayed=False
+                          if not available:
+                              assert not await page.locator('#practice-card').is_visible()
+                              assert not await result.is_visible()
+                              assert await play.is_disabled()
+                              if variant!='base':assert await grade.is_disabled() and await reveal.is_disabled() and await retry.is_disabled() and await nextbtn.is_disabled()
+                              assert await page.locator('#level-status').inner_text() and '準備中' in await page.locator('#level-status').inner_text()
+                              assert await media.get_attribute('src') is None
+                              print('PASS unavailable',variant,item,width,flush=True)
+                              await ctx.close()
+                              continue
+                          await page.locator('#question-picker button[value="'+item+'"]').click()
+                          assert await play.is_enabled() and await grade.is_enabled() and await reveal.is_enabled() and await retry.is_enabled()
+                          assert await media.evaluate('(a)=>a.paused')
+                          await play.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                          await page.locator('#stop').click()
+                          await page.wait_for_function("document.querySelector('#audio').paused && !document.querySelector('#play').disabled")
+                          await grade.click()
+                          assert '0%' in await score.inner_text() and await result.is_visible() and await nextbtn.is_enabled()
+                          assert await reveal.is_disabled()
+                          await retry.click()
+                          assert not await result.is_visible() and await reveal.is_enabled()
+                          await reveal.click()
+                          assert '正解を表示' in await score.inner_text() and await nextbtn.is_enabled()
+                          await retry.click()
+                          assert not await result.is_visible() and await reveal.is_enabled()
+                          targets=await page.evaluate("(q)=>DictationGrade.exercise(AlphaDictation.find(x=>x.id===q)).targets",item)
+                          fields=page.locator('#cloze-passage input')
+                          assert await fields.count()==len(targets)
+                          for i,v in enumerate(targets):
+                              assert await fields.nth(i).is_enabled()
+                              await fields.nth(i).fill(v)
+                          await grade.click()
+                          assert '100%' in await score.inner_text() and await result.is_visible()
+                          assert await nextbtn.is_enabled() and await page.locator('#translation-panel').is_visible()
+                          before=await page.locator('#record').inner_text()
+                          await page.locator('nav[aria-label="現在の位置"] a').last.click()
+                          await page.go_back(wait_until='domcontentloaded')
+                          await page.locator('#question-picker button[value="'+item+'"]').click()
+                          assert '100%' in await score.inner_text() and await result.is_visible()
+                          assert await page.locator('#record').inner_text()==before
+                          assert await media.evaluate('(a)=>a.paused && !a.loop')
+                          assert await nextbtn.is_enabled() and await retry.is_enabled()
+                          await nextbtn.click()
+                          assert await page.locator('#item').input_value() in [x['id'] for x in data if x['level']==level]
+                          print('PASS',variant,item,width,flush=True)
+                          await ctx.close()
+                  await b.close()
+          asyncio.run(go())
+          PY
