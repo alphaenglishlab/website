@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: 'de67c167a6c4440db8eb6a71eea9afabbe415722'
-          fetch-depth: 8
+          fetch-depth: 16
       - run: pip install playwright==1.62.0
       - run: |
           NUMBER=${{ matrix.number }} MODE=${{ matrix.mode }} python - <<'PY'
