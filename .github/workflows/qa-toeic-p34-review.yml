@@ -1,0 +1,118 @@
+name: TOEIC P3 P4 review history diagnostic
+on:
+  push:
+    branches: [qa/toeic-p34-review-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright==1.62.0
+      - run: |
+          VARIANT=${{ matrix.variant }} MODE=${{ matrix.mode }} python - <<'PY'
+          import pathlib,os,threading,http.server,re,urllib.request,urllib.parse,json,time
+          from playwright.sync_api import sync_playwright
+          variant=os.environ['VARIANT']; mode=os.environ['MODE']
+          paths=['toeic/part3/index.html','toeic/part4/index.html','toeic/part4/second/index.html']
+          assets=set(paths)
+          for path in paths:
+              for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
+                  if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
+          for v in sorted(assets):
+              data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+              assert data==pathlib.Path(v.split('?')[0]).read_bytes(),v
+          print('Exact public assets',len(assets),flush=True)
+          if variant=='candidate':
+              pathlib.Path('toeic/part3/app.js').write_text("'use strict';\nfor (const form of document.querySelectorAll('form')) {\n const items=[...form.querySelectorAll('fieldset')];\n const inputs=items.map(group=>[...group.querySelectorAll('input[type=radio]')]);\n const status=form.querySelector('[role=status]');\n const historyEnabled=form.dataset.gradeHistory==='v1';\n const historyKey='alphaToeicP34GradeV1';\n const item=historyEnabled?JSON.stringify([location.pathname,document.querySelector('#audio')?.getAttribute('src'),items.map((group,i)=>[group.dataset.key,group.querySelector('legend')?.textContent,inputs[i].map(input=>[input.value,input.parentElement.textContent.trim()])])]):'';\n function setHistoryGrade(record){\n  if(!historyEnabled)return;\n  try{\n   const state={...(history.state||{})};\n   if(record)state[historyKey]=record;\n   else if(Object.hasOwn(state,historyKey))delete state[historyKey];\n   else return;\n   history.replaceState(state,'');\n  }catch{/* Native grading remains available if history is unavailable. */}\n }\n const review=document.querySelector('#review');\n review?.addEventListener('toggle',()=>{\n  const saved=history.state?.[historyKey];\n  if(!review.hidden && saved?.item===item && Array.isArray(saved.choices))setHistoryGrade({...saved,open:review.open});\n });\n function render(chosen){\n  let score=0,attempted=0;\n  items.forEach((group,i)=>{\n   const result=group.querySelector('.result');\n   if(chosen[i]===null) {result.hidden=true;return;}\n   attempted++;\n   const good=chosen[i]===group.dataset.key;\n   if(good) score++;\n   result.hidden=false;result.textContent=good?'正解です。':'不正解です。正解：'+String.fromCharCode(65+Number(group.dataset.key));\n  });\n  status.textContent=`正解：${score}/${attempted}問（全${items.length}問）`;\n  const review=document.querySelector('#review');if(review&&attempted===items.length)review.hidden=false;\n }\n form.addEventListener('submit',e=>{\n  e.preventDefault();\n  const chosen=items.map(group=>group.querySelector('input:checked')?.value??null);\n  if(!chosen.some(value=>value!==null)){status.textContent='選択肢を選んでください。';return;}\n  render(chosen);\n  setHistoryGrade({item,choices:chosen,open:!!review?.open});\n });\n form.addEventListener('change',()=>{\n  setHistoryGrade(null);\n  for(const r of form.querySelectorAll('.result'))r.hidden=true;\n  const review=document.querySelector('#review');if(review){review.hidden=true;review.open=false;}\n  status.textContent='';\n });\n if(historyEnabled){\n  const prior=history.state?.[historyKey],choices=prior?.choices;\n  const returning=performance.getEntriesByType('navigation')[0]?.type==='back_forward';\n  if(returning && prior?.item===item && Array.isArray(choices) && choices.length===items.length &&\n     choices.some(value=>value!==null) && choices.every((value,i)=>value===null||inputs[i].some(input=>input.value===value))){\n   inputs.forEach((group,i)=>group.forEach(input=>input.checked=input.value===choices[i]));\n   render(choices);\n   if(review&&!review.hidden)review.open=prior.open===true;\n   form.dataset.historyGradeRestored='true';\n  }else setHistoryGrade(null);\n }\n}\n")
+              pathlib.Path('toeic/part4/second/stage.js').write_text("'use strict';\nconst player=document.querySelector('#audio'), start=document.querySelector('#broadcast'), playStatus=document.querySelector('#player-state');\nconst form=document.querySelector('form'), review=document.querySelector('#review'), status=form.querySelector('[role=status]'), grade=form.querySelector('button');\nconst groups=[...form.querySelectorAll('fieldset')], keys=[2,3,1];\nlet done=false, generation=0;\nconst gradeHistoryKey='alphaToeicP4SecondGradeV1',gradeHistoryItem=location.pathname+'|'+player.getAttribute('src')+'|'+keys.join(',')+'|20261229';\nfunction clearGradeHistory(){\n  try{const current=history.state;if(!current?.[gradeHistoryKey])return;const next={...current};delete next[gradeHistoryKey];history.replaceState(next,'');}catch{}\n}\nfunction clear(){review.hidden=true;review.open=false;status.textContent='';for(const g of groups)g.querySelector('.result').hidden=true;clearGradeHistory();}\nfunction renderGrade(choices){\n  let count=0;\n  for(const [i,g] of groups.entries()){\n    const p=g.querySelector('.result'), ok=Number(choices[i])===keys[i];\n    if(ok)count++;\n    p.textContent=ok?'正解です。':'不正解です。正解：'+String.fromCharCode(64+keys[i]);p.hidden=false;\n  }\n  status.textContent=count+' / 3 問正解';review.hidden=false;document.body.classList.add('review-unlocked');\n}\nreview.addEventListener('toggle',()=>{\n  const saved=history.state?.[gradeHistoryKey];\n  if(!review.hidden&&saved?.item===gradeHistoryItem&&Array.isArray(saved.choices)){\n    try{history.replaceState({...history.state,[gradeHistoryKey]:{...saved,open:review.open}},'');}catch{}\n  }\n});\nform.addEventListener('change',clear);\nform.addEventListener('submit',e=>{\n  e.preventDefault();\n  if(!done){status.textContent='放送が終わってから採点してください。';return;}\n  const selected=groups.map(g=>g.querySelector(':checked'));\n  if(selected.some(p=>!p)){clear();status.textContent='全3問に答えてください。';return;}\n  const choices=selected.map(p=>p.value);\n  renderGrade(choices);\n  try{history.replaceState({...history.state,[gradeHistoryKey]:{item:gradeHistoryItem,choices,open:review.open}},'');}catch{}\n});\nfunction restoreGrade(){\n  try{\n    const saved=history.state?.[gradeHistoryKey];if(!saved)return;\n    const choices=saved.choices,inputs=groups.map(g=>[...g.querySelectorAll('input[type=\"radio\"]')]);\n    const valid=saved.item===gradeHistoryItem&&Array.isArray(choices)&&choices.length===keys.length&&choices.every((v,i)=>inputs[i].some(x=>x.value===v));\n    if(performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&valid){\n      inputs.forEach((g,i)=>g.forEach(x=>{x.checked=x.value===choices[i];}));\n      done=true;window.broadcastFinished=true;grade.disabled=false;start.disabled=true;playStatus.textContent='放送が終了しました。';\n      renderGrade(choices);\n      review.open=saved.open===true;\n    }else clearGradeHistory();\n  }catch{}\n}\nstart.addEventListener('click',async()=>{\n  const id=++generation;start.disabled=true;\n  try{await player.play();if(id===generation&&!done)playStatus.textContent='放送中';}\n  catch{if(id===generation){start.disabled=false;playStatus.textContent='再生できませんでした。';}}\n});\nplayer.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=false;window.broadcastFinished=true;playStatus.textContent='放送が終了しました。';});\nplayer.addEventListener('error',()=>{++generation;start.disabled=false;playStatus.textContent='音声を読み込めませんでした。';});\nwindow.addEventListener('pagehide',()=>{++generation;if(!done){start.disabled=false;playStatus.textContent='放送は停止しました。';}player.pause();});\n\nrestoreGrade();\n")
+          class Quiet(http.server.SimpleHTTPRequestHandler):
+              def log_message(self,*args):pass
+              def send_head(self):
+                  if not self.headers.get('Range') or not self.path.split('?')[0].endswith('.wav'):return super().send_head()
+                  p=pathlib.Path(self.translate_path(self.path))
+                  if not p.is_file():return super().send_head()
+                  size=p.stat().st_size
+                  m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])
+                  if not m:return super().send_head()
+                  start=int(m[1]);end=min(int(m[2]) if m[2] else size-1,size-1)
+                  if start>end or start>=size:self.send_error(416);return None
+                  self.send_response(206);self.send_header('Content-Type','audio/wav');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {start}-{end}/{size}');self.send_header('Content-Length',str(end-start+1));self.end_headers()
+                  f=p.open('rb');f.seek(start);self._remaining=end-start+1
+                  return f
+              def copyfile(self,source,outputfile):
+                  remain=getattr(self,'_remaining',None)
+                  if remain is None:return super().copyfile(source,outputfile)
+                  try:
+                      while remain>0:
+                          data=source.read(min(65536,remain))
+                          if not data:break
+                          outputfile.write(data);remain-=len(data)
+                  except (BrokenPipeError,ConnectionResetError):pass
+                  finally:self._remaining=None
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Quiet)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base=f'http://127.0.0.1:{server.server_port}/'
+          with sync_playwright() as p:
+              b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+              print('Chrome',b.version,variant,mode,flush=True)
+              for width in [320,360]:
+                  for path,keys in zip(paths,[[1,3,0],[2,1,3],[2,3,1]]):
+                      c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                      page=c.new_page();page.set_default_timeout(18000)
+                      page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                      page.goto(base+'toeic/practice/')
+                      page.locator('a[href="'+{'toeic/part3/index.html':'../part3/','toeic/part4/index.html':'../part4/','toeic/part4/second/index.html':'../part4/second/'}[path]+'"]').click()
+                      start=page.locator('#broadcast' if 'second' in path else '#start')
+                      grade=page.locator('form button').last
+                      assert page.locator('.lc-loop').is_hidden()
+                      start.click()
+                      page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
+                      assert grade.is_disabled() and page.locator('.lc-loop').is_hidden()
+                      for i,key in enumerate(keys):
+                          page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
+                      page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                      page.wait_for_function("!document.querySelector('form button').disabled")
+                      grade.click()
+                      page.locator('#review').wait_for(state='visible')
+                      assert page.locator('form .result:visible').count()==3
+                      assert all('正解です。'==v.strip() for v in page.locator('form .result').all_text_contents())
+                      page.locator('#review summary').click()
+                      assert page.locator('#review').evaluate('(e)=>e.open')
+                      if page.locator('.listening-controls').get_attribute('open') is None:page.locator('.listening-controls summary').click()
+                      page.locator('.lc-rate').select_option('1.15')
+                      page.wait_for_function("document.querySelector('#audio').playbackRate===1.15")
+                      page.locator('.lc-loop').click()
+                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                      start.click();page.wait_for_function("!document.querySelector('#audio').paused")
+                      start.click();page.wait_for_function("document.querySelector('#audio').paused")
+                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                      start.click();page.wait_for_function("!document.querySelector('#audio').paused")
+                      page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                      page.wait_for_function("document.querySelector('#audio').currentTime<2 && !document.querySelector('#audio').paused")
+                      page.locator('nav a').last.click()
+                      page.go_back(wait_until='domcontentloaded')
+                      page.wait_for_function("typeof window._persisted==='boolean'")
+                      assert page.evaluate("window._persisted")== (mode=='cached'), (path,mode,page.evaluate("window._persisted"))
+                      page.wait_for_timeout(250)
+                      assert page.locator('#audio').evaluate('(a)=>a.paused && !a.loop')
+                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='false'
+                      assert page.locator('.lc-rate').input_value()==str(page.locator('#audio').evaluate('(a)=>a.playbackRate')).rstrip('0').rstrip('.') 
+                      assert page.locator('form .result:visible').count()==3
+                      opened=page.locator('#review').evaluate('(e)=>e.open')
+                      assert opened==(variant=='candidate' or mode=='cached'),(path,variant,mode,opened)
+                      page.locator('fieldset').first.locator('input:not(:checked)').first.check()
+                      assert page.locator('#review').is_hidden()
+                      assert page.locator('form .result:visible').count()==0
+                      page.locator('nav a').last.click();page.go_back(wait_until='domcontentloaded');page.wait_for_timeout(250)
+                      assert page.locator('#review').is_hidden() and page.locator('form .result:visible').count()==0
+                      print('PASS',variant,mode,width,path,'open restored=',opened,flush=True)
+                      c.close()
+              b.close()
+          PY
