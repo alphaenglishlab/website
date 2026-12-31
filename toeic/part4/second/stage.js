@@ -48,7 +48,7 @@ function restoreGrade(){
 }
 start.addEventListener('click',async()=>{
   const id=++generation;start.disabled=true;
-  try{await player.play();if(id===generation&&!done)playStatus.textContent='放送中';}
+  try{if(player.error)player.load();await player.play();if(id===generation&&!done)playStatus.textContent='放送中';}
   catch{if(id===generation){start.disabled=false;playStatus.textContent='再生できませんでした。';}}
 });
 player.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=false;window.broadcastFinished=true;playStatus.textContent='放送が終了しました。';});
