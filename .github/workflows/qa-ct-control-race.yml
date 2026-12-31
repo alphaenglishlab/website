@@ -1,0 +1,91 @@
+name: CT dictation control race public Chrome
+on: [push]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320, 360]
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} MODE=${{ matrix.mode }} python - <<'PY'
+          import os,urllib.request
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          base='https://alphaenglishlab.github.io/website/'
+          prefix='common-test/q1a/'
+          files=[prefix+x for x in ['dictation.html','dict.js','dict-data.js','dict-1.wav','dict-2.wav','dict-3.wav','dict-4.wav','listening-controls.js','listening-controls.css','align.js','index.html']]+['assets/toeic-question-picker.css']
+          for f in files:
+           with urllib.request.urlopen(base+f,timeout=50) as r:data=r.read()
+           assert data==Path(f).read_bytes(),f
+          print('LIVE EXACT',len(files))
+          cached=os.environ['MODE']=='cached'
+          with sync_playwright() as p:
+           args=['--autoplay-policy=no-user-gesture-required']+([] if cached else ['--disable-back-forward-cache'])
+           b=p.chromium.launch(channel='chrome',headless=True,args=args,ignore_default_args=['--disable-back-forward-cache'] if cached else [])
+           page=b.new_page(viewport={'width':int(os.environ['WIDTH']),'height':720},has_touch=True,is_mobile=True)
+           cdp=page.context.new_cdp_session(page)
+           cdp.send('Page.enable')
+           def back():
+            h=cdp.send('Page.getNavigationHistory');cdp.send('Page.navigateToHistoryEntry',{'entryId':h['entries'][h['currentIndex']-1]['id']})
+           page.add_init_script("""window.__gain=[];window.__persisted=null;addEventListener('pageshow',e=>window.__persisted=e.persisted); const cg=AudioContext.prototype.createGain;AudioContext.prototype.createGain=function(){const g=cg.call(this);window.__gain.push(g);return g}""")
+           errors=[];page.on('pageerror',lambda exc:errors.append(str(exc)))
+           page.goto(base+prefix+'dictation.html?q=4',wait_until='domcontentloaded')
+           page.locator('#play').tap()
+           page.wait_for_function("audio.currentTime>.3 && audio.duration>2",timeout=30000)
+           page.locator('.listening-controls summary').tap()
+           rate=page.locator('.lc-rate');seek=page.locator('input[id$=-seek]');vol=page.locator('input[id$=-volume]')
+           def range_value(loc,val):
+            loc.fill(str(val))
+           def state():
+            return page.evaluate("""()=>({t:audio.currentTime,d:audio.duration,paused:audio.paused,rate:audio.playbackRate,uiRate:document.querySelector('.lc-rate').value,vol:document.querySelector('input[id$=-volume]').value,readout:document.querySelector('.listening-volume output').textContent,gains:window.__gain.map(g=>g.gain.value),src:audio.currentSrc,loop:document.querySelector('.lc-loop').getAttribute('aria-pressed')})""")
+           range_value(vol,150)
+           page.wait_for_function("window.__gain.some(g=>Math.abs(g.gain.value-.75)<.02)",timeout=15000)
+           # Consecutive position + rate + rewind gestures while ongoing.
+           range_value(seek,round(page.evaluate("Math.min(audio.duration-1,5.5)"),1))
+           rate.select_option('1.25')
+           page.locator('.lc-back').tap()
+           rate.select_option('0.85')
+           range_value(vol,80)
+           range_value(vol,150)
+           range_value(vol,100)
+           page.wait_for_function("audio.playbackRate===.85 && !audio.seeking && document.querySelector('.lc-rate').value==='0.85' && window.__gain.some(g=>Math.abs(g.gain.value-.5)<.02)",timeout=15000)
+           s=state();print('AFTER RACE',s)
+           assert s['readout']=='100%' and s['vol']=='100' and not s['paused'] and s['t']<3.0
+           page.locator('#inputs input').nth(0).fill('more crowded than usual')
+           page.locator('#inputs input').nth(1).fill('the whole way')
+           page.locator('#grade').tap()
+           assert '100%' in page.locator('#score').inner_text()
+           # Interrupt a pending seek with track navigation, then return.
+           if page.evaluate("audio.paused"):page.locator('#play').tap()
+           page.wait_for_function("!audio.paused && audio.currentTime>0",timeout=10000)
+           range_value(seek,round(page.evaluate("Math.min(2,audio.duration-.2)"),1))
+           rate.select_option('1.15')
+           page.locator('#choice-2').tap()
+           page.wait_for_function("document.querySelector('#question-title').textContent==='第2問' && audio.paused && audio.getAttribute('src').includes('dict-2.wav')")
+           page.locator('#choice-3').tap()
+           page.wait_for_function("document.querySelector('#question-title').textContent==='第3問' && audio.paused && audio.getAttribute('src').includes('dict-3.wav')")
+           assert not page.locator('#inputs input').nth(0).input_value()
+           assert page.locator('#review').is_hidden()
+           # Go off-page and back; stale pending seeks must not revive.
+           page.locator('a[href="index.html"]').tap()
+           page.wait_for_url('**/q1a/index.html',wait_until='commit')
+           back()
+           page.wait_for_url('**/q1a/dictation.html?q=3',wait_until='commit')
+           page.wait_for_function("window.__persisted!==null && document.querySelector('#question-title').textContent==='第3問'")
+           print('RETURN',state(),page.evaluate('window.__persisted'))
+           assert page.evaluate("audio.paused && audio.getAttribute('src').includes('dict-3.wav') && window.__persisted==="+str(cached).lower())
+           page.locator('#choice-4').tap()
+           page.wait_for_function("document.querySelector('#question-title').textContent==='第4問' && audio.paused && audio.getAttribute('src').includes('dict-4.wav')")
+           assert page.locator('#inputs input').nth(0).input_value()=='more crowded than usual'
+           assert page.locator('#inputs input').nth(1).input_value()=='the whole way'
+           assert '100%' in page.locator('#score').inner_text()
+           assert page.locator('#review').is_visible()
+           print('CONTROL RACE PASS',os.environ['WIDTH'],os.environ['MODE'],errors)
+           assert not errors
+           b.close()
+          PY
