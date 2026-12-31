@@ -54,6 +54,7 @@ jobs:
            range_value(vol,150)
            range_value(vol,100)
            page.wait_for_function("audio.playbackRate===.85 && !audio.seeking && document.querySelector('.lc-rate').value==='0.85' && window.__gain.some(g=>Math.abs(g.gain.value-.5)<.02)",timeout=15000)
+           page.wait_for_function("window.__gain.length>=2 && window.__gain[0].gain.value>.98 && Math.abs(window.__gain[1].gain.value-.5)<.02 && !audio.paused && audio.currentTime>.8",timeout=15000)
            s=state();print('AFTER RACE',s)
            assert s['readout']=='100%' and s['vol']=='100' and not s['paused'] and s['t']<3.0
            page.locator('#inputs input').nth(0).fill('more crowded than usual')
