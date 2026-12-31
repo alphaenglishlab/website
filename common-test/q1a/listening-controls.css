@@ -23,3 +23,9 @@
 .listening-volume p{grid-column:1/-1;margin:0;font-size:.9em}
 
 .listening-volume .lc-volume-enable{grid-column:1/-1;min-height:44px;justify-self:start;font:inherit}
+
+/* Keep the dictation speed control within its panel at narrow enlarged-text widths. */
+@media(max-width:360px){
+ body:has(#inputs) .listening-controls .lc-row>label{min-width:0;max-width:100%}
+ body:has(#inputs) .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}
+}
