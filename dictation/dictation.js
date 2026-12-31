@@ -88,6 +88,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
   (loopRow || $('stop').parentElement).append(loopButton);
   const storeKey = 'alpha-eiken-dictation-private-p3-preview-v1';
   let current, activeExercise, blankFields = [], active = false, remaining = 0, timer, ticket = 0, ready = false, sessionError = false, stopping = false, repeatSession = false;
+  let exerciseReady = false;
   const attemptKey = () => current.id + (activeExercise.format === 'cloze' ? ':cloze:v1' : ':full:v1');
   const itemKey = key => storeKey + ':item:' + key;
   const saved = Object.create(null);
@@ -161,7 +162,9 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     loopButton.disabled = !ready || stopping || repeatSession;
     loopButton.setAttribute('aria-pressed', String(audio.loop));
     loopButton.textContent = 'ループ再生：' + (audio.loop ? 'オン' : 'オフ');
-    $('reveal').disabled = !$('result').hidden;
+    $('grade').disabled = $('retry').disabled = !exerciseReady;
+    $('reveal').disabled = !exerciseReady || !$('result').hidden;
+    $('next-question').disabled = !exerciseReady || $('result').hidden;
     if (sessionError) $('audio-status').textContent = '音声を再生できませんでした。接続を確認して、再生ボタンを押してください。';
     else if (!ready) $('audio-status').textContent = 'この問題の音声を読み込めませんでした。';
     else if (active) $('audio-status').textContent = '音声を再生しています。';
@@ -299,6 +302,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     }
   });
   function selectItem() {
+    exerciseReady = false;
     stop();
     audio.loop = false;
     current = items.find(item => item.id === $('item').value);
@@ -311,6 +315,8 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     audio.load();
     resetAttempt(true);
     syncPicker();
+    exerciseReady = true;
+    controls();
   }
   function populateItems() {
     const level = $('level'), select = $('item');
@@ -320,6 +326,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     $('practice-card').hidden = !choices.length;
     renderPicker(choices);
     if (!choices.length) {
+      exerciseReady = false;
       ready = false;
       audio.loop = false;
       stop();
