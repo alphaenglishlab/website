@@ -1,0 +1,94 @@
+name: Recheck public TOEIC Part2 navigation and practice-dictation boundary
+on:
+  push:
+    branches: [qa/p2-practice-navigation-20261231-recheck]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320, 360]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e8c113f5c459141d325b2ad9a55c2f2788784f67'
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.request,urllib.parse
+          from playwright.async_api import async_playwright
+          base='https://alphaenglishlab.github.io/website/'
+          width=int(os.environ['WIDTH']); nums=[7,8,9,10,11,17]
+          pages=['toeic/practice/index.html','toeic/part2/index.html','toeic/dictation/part2/index.html']+['toeic/part2/no%02d.html'%n for n in nums]
+          assets=set(pages)
+          for path in pages:
+              for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
+                  if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
+          for v in sorted(assets):
+              expected=pathlib.Path(v.split('?')[0]).read_bytes();data=urllib.request.urlopen(base+v,timeout=45).read()
+              assert data==expected,v
+          print('EXACT ASSETS',len(assets),flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--disable-features=BackForwardCache','--autoplay-policy=no-user-gesture-required'])
+                  print('CHROME',b.version,width,flush=True)
+                  c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                  page=await c.new_page();page.set_default_timeout(25000)
+                  errs=[];page.on('pageerror',lambda e:errs.append(str(e)))
+                  await page.goto(base+'toeic/practice/')
+                  await page.locator('a[href="../part2/"]').click()
+                  assert page.url==base+'toeic/part2/',page.url
+                  hub=await page.locator('.question-picker a').evaluate_all('(a)=>a.map(x=>[x.getAttribute("href"),x.textContent])')
+                  assert [x[0] for x in hub]==['no%02d.html'%n for n in nums],hub
+                  print('HUB',hub,flush=True)
+                  await page.locator('.question-picker a[href="no07.html"]').click()
+                  for i,n in enumerate(nums):
+                      assert page.url==base+'toeic/part2/no%02d.html'%n,page.url
+                      await page.wait_for_function('window.QUESTION && !document.querySelector("#play").disabled')
+                      assert await page.evaluate('window.QUESTION.number')==n
+                      members=await page.locator('.question-picker > *').evaluate_all('(a)=>a.map(x=>[x.textContent,x.getAttribute("href"),x.getAttribute("aria-current")])')
+                      assert [x[0] for x in members]==['第%d問'%v for v in nums],members
+                      assert [x[0] for x in members if x[2]=='page']==['第%d問'%n],members
+                      expected='no%02d.html'%nums[i+1] if i<len(nums)-1 else './'
+                      nextlink=page.locator('.question-next a')
+                      assert await nextlink.get_attribute('href')==expected
+                      print('PICKER AND NEXT',n,members,expected,flush=True)
+                      if n in [11,17]:
+                          audio=page.locator('#audio')
+                          await page.locator('#play').click()
+                          await page.wait_for_function('!document.querySelector("#audio").paused&&document.querySelector("#audio").currentTime>.2')
+                          assert await page.locator('#grade').is_disabled()
+                          key=await page.evaluate('window.QUESTION.key')
+                          await page.locator('input[name=pick][value="'+key+'"]').check()
+                          await audio.evaluate('(a)=>a.currentTime=a.duration-.3')
+                          await page.wait_for_function('!document.querySelector("#grade").disabled')
+                          await page.locator('#grade').click()
+                          assert await page.locator('#score').inner_text()=='正解です。'
+                          assert await page.locator('#review').is_visible()
+                          print('GRADE PASS',n,key,flush=True)
+                      await nextlink.click()
+                  assert page.url==base+'toeic/part2/',page.url
+                  await page.locator('a[href="../dictation/part2/"]').click()
+                  assert page.url==base+'toeic/dictation/part2/',page.url
+                  d=await page.locator('.question-picker a').evaluate_all('(a)=>a.map(x=>[x.getAttribute("href"),x.textContent])')
+                  assert [x[0] for x in d]==['no%02d.html'%n for n in [7,8,9,10,11,12]],d
+                  assert '名札の注文' in d[-1][1] and '新しい価格表' in hub[-1][1]
+                  print('DICTATION DISTINCT LAST',d,flush=True)
+                  await page.locator('a[href="../../part2/"]').click()
+                  assert page.url==base+'toeic/part2/'
+                  await page.locator('.question-picker a[href="no11.html"]').click()
+                  await page.locator('.question-picker a[href="no17.html"]').click()
+                  assert page.url==base+'toeic/part2/no17.html'
+                  await page.locator('.question-picker a[href="no11.html"]').click()
+                  assert page.url==base+'toeic/part2/no11.html'
+                  await page.go_back(wait_until='domcontentloaded')
+                  assert page.url==base+'toeic/part2/no17.html'
+                  assert await page.locator('.question-picker [aria-current=page]').inner_text()=='第17問'
+                  assert not errs,errs
+                  print('PASS',width,'6 membership and next transitions, 2 grades, distinct hub and direct picker and fresh Back',flush=True)
+                  await c.close();await b.close()
+          asyncio.run(go())
+          PY
