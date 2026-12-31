@@ -108,12 +108,12 @@ header h1 span{display:inline-block}
 <p id="format-aid"></p>
 <div id="cloze-input" hidden><p id="cloze-passage" class="cloze-passage" lang="en"></p></div>
 <div id="full-input" hidden><label for="answer">聞こえた英文</label>
-<textarea id="answer" lang="en" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="1200" aria-describedby="grading-info"></textarea></div>
+<textarea id="answer" disabled lang="en" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="1200" aria-describedby="grading-info"></textarea></div>
 <p id="grading-info" class="small">大文字・小文字、句読点、余分な空白は採点に影響しません。単語の抜け・違い・余分な単語は区別します。</p>
 <div class="buttons">
-<button type="submit" id="grade">採点</button>
-<button type="button" class="muted" id="reveal">正解を見る</button>
-<button type="button" class="muted" id="retry">新しく挑戦</button>
+<button type="submit" id="grade" disabled>採点</button>
+<button type="button" class="muted" id="reveal" disabled>正解を見る</button>
+<button type="button" class="muted" id="retry" disabled>新しく挑戦</button>
 </div>
 <p id="notice" class="small" role="status"></p>
 </form>
@@ -133,13 +133,13 @@ header h1 span{display:inline-block}
 <h3 id="translation-title">日本語訳</h3><p id="translation" lang="ja"></p>
 </section>
 </div>
-<div class="result-actions"><button type="button" id="next-question">次の問題へ</button></div>
+<div class="result-actions"><button type="button" id="next-question" disabled>次の問題へ</button></div>
 </section>
 <footer><p>答案と学習履歴はこのブラウザにのみ保存されます。音声はアメリカ英語の合成音声です。公式問題・公式音声は使用していません。</p><p><a href="credits.html">音声・教材について</a></p></footer>
 <noscript><p class="card">音声再生と採点にはJavaScriptが必要です。このページをChromeなどのブラウザで開いてください。</p></noscript>
 <p><small>2級は<a href="https://www.eiken.or.jp/eiken/exam/grade_2/">日本英語検定協会の公開過去問</a>を参考に制作したオリジナル教材です。読み上げ：<a href="https://huggingface.co/KittenML/kitten-tts-2-mini">Kitten TTS 2 Mini</a>（KittenML、Apache License 2.0）。</small></p></main>
 
-<script defer src="dictation.js?v=keyboard-ime-20261230"></script>
+<script defer src="dictation.js?v=early-init-20261231"></script>
 </body>
 </html>
 
