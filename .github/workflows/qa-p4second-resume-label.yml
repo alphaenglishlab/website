@@ -69,7 +69,7 @@ jobs:
                       a=await current();assert a['t']==0 and a['start']=='放送を始める' and a['paused'] and a['grade'] and a['answers']==[] and a['scroll']<=a['w'],a
                       # Zero-cursor back must never offer a resume.
                       await back();a=await current();assert a['persisted']==(mode=='cached') and a['t']==0 and a['start']=='放送を始める' and a['grade'],a
-                      await play();await page.locator('input[name=q89][value="2"]').check();pre=await state()
+                      await play();await page.wait_for_function("document.querySelector('#audio').currentTime>1.5");await page.locator('input[name=q89][value=\"2\"]').check();pre=await state()
                       assert pre['t']>.3 and not pre['paused'] and pre['grade'],pre
                       await back();a=await current();print('INTERRUPTED BACK',b.version,width,mode,version,a,flush=True)
                       assert a['persisted']==(mode=='cached') and a['paused'] and a['grade'] and a['review'],a
@@ -78,7 +78,9 @@ jobs:
                           assert a['start']==('放送を再開する' if version=='candidate' else '放送を始める'),a
                       else:
                           assert a['t']==0 and a['start']=='放送を始める',a
-                      post=await state();await play();assert (await state())['t']>=post['t']
+                      post=await state();await play();after=await state();print('RESUME',post,after,flush=True)
+                      assert after['t']>=post['t']-.15 and not after['paused'],(post,after)
+                      await page.wait_for_function("(t)=>document.querySelector('#audio').currentTime>t+.15 && !document.querySelector('#audio').paused",arg=post['t'])
                       for i,k in enumerate([2,3,1]):await page.locator('fieldset').nth(i).locator('input[value="'+str(k)+'"]').check()
                       await page.evaluate("()=>{const a=document.querySelector('#audio');a.currentTime=a.duration-.15}")
                       await page.wait_for_function("!document.querySelector('form button').disabled")
