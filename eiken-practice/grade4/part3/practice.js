@@ -98,5 +98,6 @@ if(isHistory && prior?.item===item && typeof prior.auto==='boolean' &&
  renderGrade(prior.choice,prior.auto);
 }else{
  setHistoryGrade(null);
+ start.disabled=false;
 }
 })();
