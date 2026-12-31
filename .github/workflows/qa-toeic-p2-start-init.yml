@@ -1,4 +1,4 @@
-name: TOEIC P2 early-start regression
+name: TOEIC P2 live early-start regression
 on:
   push:
     branches: [qa/toeic-p2-start-init-20261231]
@@ -15,32 +15,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '4f448abca5eeb2634d2eb466de697ee5fb51bb82'
+          ref: 'f506b6c21fa6a44b128bed8fbe23c77da2be6e95'
           fetch-depth: 8
       - run: pip install playwright==1.62.0
       - run: |
           NUMBER=${{ matrix.number }} MODE=${{ matrix.mode }} python - <<'PY'
-          import asyncio,os,pathlib,re,subprocess,urllib.request,urllib.parse
+          import asyncio,os,pathlib,re,time,urllib.request,urllib.parse
           from playwright.async_api import async_playwright
           live='https://alphaenglishlab.github.io/website/'
-          parent='0192f9acbee3b2da9201805bb87614322bce4692'
           path='toeic/part2/no'+os.environ['NUMBER']+'.html'
           script='toeic/part2/practice.js'
           mode=os.environ['MODE']
-          def old(p):return subprocess.check_output(['git','show',parent+':'+p])
+          def local(p):return pathlib.Path(p).read_bytes()
           assets={path}
-          for v in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
+          for v in re.findall(r'(?:src|href)="([^"]+)"',local(path).decode()):
               if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
-          for v in assets:
-              assert urllib.request.urlopen(live+v,timeout=30).read()==old(v.split('?')[0]),v
-          print('EXACT BASE',len(assets),path,flush=True)
+          def unmatched():
+              missed=[]
+              for v in assets:
+                  try:
+                      if urllib.request.urlopen(live+v,timeout=20).read()!=local(v.split('?')[0]):missed.append(v)
+                  except Exception as exc:missed.append(str(v)+': '+str(exc))
+              return missed
+          for _ in range(16):
+              missed=unmatched()
+              if not missed:break
+              print('WAIT LIVE SYNC',missed,flush=True)
+              time.sleep(10)
+          assert not missed,missed
+          print('EXACT MERGED',len(assets),path,flush=True)
           async def go():
               async with async_playwright() as p:
                   b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
                   print('Chrome',b.version,mode,flush=True)
                   for width in [320,360]:
-                      for variant in ['base','candidate','ordinary']:
-                          if variant=='base' and mode=='cached':continue
+                      for variant in ['delayed','ordinary']
                           c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                           page=await c.new_page();page.set_default_timeout(20000)
                           await page.add_init_script("""window._clickBinds=0;const original=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(type,fn,opts){if(type==='click' && this.id==='play')window._clickBinds++;return original.call(this,type,fn,opts)};window.addEventListener('pageshow',e=>window._persisted=e.persisted);""")
@@ -49,15 +58,61 @@ jobs:
                           async def js(route):
                               if state['delay']:
                                   requested.set();await hold.wait()
-                              if variant=='base':
-                                  response=await route.fetch();code=await response.body()
-                                  assert code==old(script)
-                                  await route.fulfill(response=response,body=code)
-                              else:await route.fulfill(status=200,content_type='text/javascript; charset=utf-8',body=pathlib.Path(script).read_bytes())
-                          async def html(route):
-                              await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=pathlib.Path(path).read_bytes())
-                          await page.route(re.compile(re.escape(live+script)+r'(?:\?.*)?$'),js)
-                          if variant!='base':await page.route(re.compile(re.escape(live+path)+r'(?:\?.*)?$'),html)
+                              response=await route.fetch();code=await response.body()
+                              assert code==local(script)
+                              await route.fulfill(response=response,body=code)
+                          if variant=='delayed':await page.route(re.compile(re.escape(live+script)+r'(?:\?.*)?
+                          await page.goto(live+path,wait_until='commit')
+                          start=page.locator('#play')
+                          if variant!='ordinary':
+                              await asyncio.wait_for(requested.wait(),20);await start.wait_for(state='visible')
+                              pre=await page.evaluate("()=>({binds:window._clickBinds,ready:document.readyState,disabled:document.querySelector('#play').disabled,paused:document.querySelector('#audio').paused,status:document.querySelector('#status').textContent})")
+                              assert pre['disabled'] is True,pre
+                              box=await start.bounding_box();await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                              await page.wait_for_timeout(250)
+                              assert await page.locator('#audio').evaluate('(a)=>a.paused && a.currentTime==0')
+                              assert await page.locator('#status').inner_text()==pre['status']
+                              hold.set()
+                          await page.wait_for_load_state('domcontentloaded')
+                          assert await start.is_enabled()
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused')
+                          if variant!='ordinary':print('EARLY',variant,path,width,pre,'after binding',await page.evaluate('window._clickBinds'),flush=True)
+                          state['delay']=False
+                          await start.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                          await page.wait_for_function("!document.querySelector('#opts').disabled")
+                          assert await page.locator('#grade').is_disabled()
+                          key=await page.evaluate('window.QUESTION.key')
+                          await page.locator('input[name=pick][value="'+key+'"]').check()
+                          await page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                          await page.wait_for_function("!document.querySelector('#grade').disabled")
+                          await page.locator('#grade').click()
+                          assert await page.locator('#score').inner_text()=='正解です。'
+                          assert await page.locator('#timer').evaluate('(el)=>el.hidden')
+                          assert await page.locator('#review').evaluate('(el)=>!el.hidden')
+                          await page.locator('.question-next a').click()
+                          await page.go_back(wait_until='commit')
+                          await page.wait_for_function("typeof window._persisted==='boolean'")
+                          await page.wait_for_function("document.querySelector('#score').textContent==='正解です。'")
+                          assert await page.evaluate('window._persisted')==(mode=='cached')
+                          assert await page.locator('#review').evaluate('(el)=>!el.hidden')
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused && !a.loop')
+                          await start.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused",timeout=45000)
+                          await start.click()
+                          await page.wait_for_function("document.querySelector('#audio').paused")
+                          await page.reload(wait_until='domcontentloaded')
+                          assert await start.is_enabled()
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused')
+                          assert await page.locator('#review').evaluate('(el)=>el.hidden')
+                          await start.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                          print('PASS',variant,mode,width,path,flush=True)
+                          await c.close()
+                  await b.close()
+          asyncio.run(go())
+          PY
+),js)
                           await page.goto(live+path,wait_until='commit')
                           start=page.locator('#play')
                           if variant!='ordinary':
