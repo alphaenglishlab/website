@@ -1,4 +1,4 @@
-name: QA TOEIC P2 practice narrow candidate
+name: QA published TOEIC P2 narrow controls
 on:
   push:
     branches: [qa/p2-practice-textscale-20270101]
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fcc4340c2665893f41c7edb4496b71a7d5bc42b5
+          ref: 50e2b2228db8466679f89b184eff1364f92e7f8e
           persist-credentials: false
           sparse-checkout: |
             /toeic/part2/
@@ -37,11 +37,11 @@ jobs:
           cases=[('TOEIC'+str(n),'toeic/part2/no%02d.html'%n) for n in [7,8,9,10,11,17]]
           def exact(path):
               b=pathlib.Path(path.split('?')[0]).read_bytes()
-              actual=urllib.request.urlopen(base+path,timeout=45).read()
-              if path in [p for _,p in cases]:
-                  clean=re.sub(rb'\n/\* Keep review controls within the panel at narrow widths and enlarged text\. \*/\n@media\(max-width:360px\)\{.*?\n\}\n',b'',b,flags=re.S)
-                  assert clean==actual and b!=actual,path
-              else:assert actual==b,path
+              for attempt in range(24):
+                  actual=urllib.request.urlopen(base+path,timeout=45).read()
+                  if actual==b:break
+                  print('Waiting exact public asset',path,attempt,flush=True);time.sleep(5)
+              assert actual==b,path
           async def go():
               async with async_playwright() as p:
                   b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
@@ -53,12 +53,6 @@ jobs:
                       c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                       page=await c.new_page();page.set_default_timeout(20000);errs=[]
                       page.on('pageerror',lambda e:errs.append(str(e)))
-                      async def inject(route):
-                          rel=urllib.parse.urlparse(route.request.url).path.removeprefix('/website/')
-                          if rel in [p for _,p in cases]:
-                              await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=pathlib.Path(rel).read_bytes())
-                          else:await route.continue_()
-                      await page.route(base+'toeic/part2/no*.html',inject)
                       await page.goto(base+path);await page.wait_for_function("!document.querySelector('#play').disabled")
                       await page.add_style_tag(content='html,body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
                       await page.evaluate('document.fonts.ready')
