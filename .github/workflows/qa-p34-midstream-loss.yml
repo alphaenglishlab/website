@@ -1,0 +1,128 @@
+name: TOEIC actual midstream network loss diagnostic
+on:
+  push:
+    branches: [qa/p34-midstream-loss-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [p3, p4, p4second]
+        variant: [normal, loss, unbuffered_seek]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'e8c113f5c459141d325b2ad9a55c2f2788784f67'
+      - run: pip install playwright==1.62.0
+      - run: |
+          SET=${{ matrix.set }} VARIANT=${{ matrix.variant }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.request,urllib.parse,time,json
+          from playwright.async_api import async_playwright
+          base='https://alphaenglishlab.github.io/website/'
+          s=os.environ['SET'];variant=os.environ['VARIANT']
+          path,href,keys={'p3':('toeic/part3/index.html','../part3/',[1,3,0]),'p4':('toeic/part4/index.html','../part4/',[2,1,3]),'p4second':('toeic/part4/second/index.html','../part4/second/',[2,3,1])}[s]
+          assets={path,'toeic/practice/index.html'}
+          for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
+              if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
+          for v in sorted(assets):
+              expected=pathlib.Path(v.split('?')[0]).read_bytes()
+              data=urllib.request.urlopen(base+v,timeout=45).read()
+              assert data==expected,v
+          print('Exact public assets',len(assets),flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  print('CHROME',b.version,s,variant,flush=True)
+                  for width in [360]:
+                      c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                      page=await c.new_page();page.set_default_timeout(25000)
+                      await page.add_init_script("""window._mediaEvents=[];document.addEventListener('DOMContentLoaded',()=>{const a=document.querySelector('#audio');if(a)for(const event of ['loadstart','playing','pause','waiting','stalled','abort','error','ended','seeking','seeked'])a.addEventListener(event,()=>window._mediaEvents.push({event,t:a.currentTime,error:a.error?.code,network:a.networkState,ready:a.readyState}))})""")
+                      media=[];errs=[]
+                      def response(res):
+                          if '.wav' in res.url:
+                              row={'status':res.status,'range':res.request.headers.get('range'),'content-range':res.headers.get('content-range'),'length':res.headers.get('content-length')}
+                              media.append(row);print('MEDIA',width,row,flush=True)
+                      page.on('response',response)
+                      page.on('requestfailed',lambda r: print('FAILED REQ',r.url,r.failure,flush=True))
+                      page.on('pageerror',lambda e:errs.append(str(e)))
+                      await page.goto(base+'toeic/practice/')
+                      await page.locator('a[href="'+href+'"]').click()
+                      await page.wait_for_load_state('domcontentloaded')
+                      start=page.locator('#broadcast' if s=='p4second' else '#start')
+                      audio=page.locator('#audio')
+                      grade=page.locator('form button').last
+                      await start.wait_for(state='visible');assert await start.is_enabled()
+                      client=await c.new_cdp_session(page)
+                      await client.send('Network.enable')
+                      await client.send('Network.setCacheDisabled',{'cacheDisabled':True})
+                      await client.send('Network.emulateNetworkConditions',{'offline':False,'latency':400,'downloadThroughput':64000,'uploadThroughput':64000,'connectionType':'cellular3g'})
+                      await page.locator('fieldset').nth(0).locator('input[value="'+str(keys[0])+'"]').check()
+                      async def state():
+                          return await audio.evaluate('(a)=>({t:a.currentTime,d:a.duration,paused:a.paused,seeking:a.seeking,ready:a.readyState,network:a.networkState,loop:a.loop,rate:a.playbackRate,error:a.error?.code,src:a.currentSrc})')
+                      t=time.monotonic()
+                      try:
+                          await start.click()
+                          await page.wait_for_function("document.querySelector('#audio').currentTime>.3 && !document.querySelector('#audio').paused",timeout=45000)
+                      except Exception:
+                          print('INITIAL TIMEOUT',await state(),'status',await page.locator('#play-status,#player-state').inner_text(),flush=True);raise
+                      print('INITIAL PLAY',width,round(time.monotonic()-t,2),await state(),flush=True)
+                      assert await grade.is_disabled()
+                      await page.locator('fieldset').nth(1).locator('input[value="'+str(keys[1])+'"]').check()
+                      async def detail():
+                          return {**await state(),'buffered':await audio.evaluate('(a)=>Array.from({length:a.buffered.length},(_,i)=>[a.buffered.start(i),a.buffered.end(i)])'),'chosen':await page.locator('fieldset input:checked').evaluate_all('(a)=>a.map(x=>x.value)'),'enabled':await start.is_enabled(),'gradeDisabled':await grade.is_disabled(),'status':await page.locator('#play-status,#player-state').inner_text(),'events':await page.evaluate('window._mediaEvents')}
+                      print('BEFORE',await detail(),flush=True)
+                      if variant!='normal':
+                          await client.send('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0,'connectionType':'none'})
+                          if variant=='unbuffered_seek':
+                              pos=await audio.evaluate('(a)=>a.duration*.7')
+                              buffered=await audio.evaluate('(a)=>Array.from({length:a.buffered.length},(_,i)=>[a.buffered.start(i),a.buffered.end(i)])')
+                              if not any(a<=pos<=z for a,z in buffered):
+                                  print('TEST-ONLY SEEK TO UNBUFFERED',pos,buffered,flush=True)
+                                  await audio.evaluate('(a,t)=>a.currentTime=t',pos)
+                              else:print('UNBUFFERED SEEK NOT EXERCISED',pos,buffered,flush=True)
+                          try:await page.wait_for_function("document.querySelector('#audio').error",timeout=14000)
+                          except Exception:print('NO MEDIA ERROR DURING 14S LOSS',flush=True)
+                          print('LOSS STATE',await detail(),flush=True)
+                          assert await grade.is_disabled()
+                          await client.send('Network.emulateNetworkConditions',{'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
+                          if await audio.evaluate('(a)=>a.error!==null'):
+                              print('GENUINE MEDIA ERROR',variant,width,flush=True)
+                              if await start.is_enabled():
+                                  await start.click()
+                                  try:await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').readyState>=3 && !document.querySelector('#audio').error",timeout=20000)
+                                  except Exception:print('RETRY FAILED',await detail(),flush=True)
+                                  else:print('RETRY RECOVERED',await detail(),flush=True)
+                              else:print('RETRY DISABLED',await detail(),flush=True)
+                              assert await grade.is_disabled()
+                              await page.reload(wait_until='domcontentloaded')
+                              print('RELOAD SELECTION',await detail(),flush=True)
+                              assert await grade.is_disabled()
+                              await start.click()
+                              await page.wait_for_function("document.querySelector('#audio').currentTime>.3 && !document.querySelector('#audio').paused",timeout=30000)
+                              print('RELOAD RECOVERED',await detail(),flush=True)
+                          else:
+                              old=await audio.evaluate('(a)=>a.currentTime')
+                              try:await page.wait_for_function("t=>{const a=document.querySelector('#audio');return !a.error && !a.paused && a.currentTime>t+.2}",arg=old,timeout=18000)
+                              except Exception:print('NO AUTO RECOVERY WITHIN18S',await detail(),flush=True)
+                              else:print('AUTO PROGRESSION',await detail(),flush=True)
+                      else:
+                          old=await audio.evaluate('(a)=>a.currentTime')
+                          await page.wait_for_function("t=>document.querySelector('#audio').currentTime>t+.2",arg=old)
+                          print('NORMAL CONTROL',await detail(),flush=True)
+                      print('END OBSERVATION',variant,await detail(),'errors',errs,flush=True)
+                      # Accelerated end and grading only if genuine playable current session; not evidence of full-length real-time broadcast.
+                      if await audio.evaluate('(a)=>!a.error&&!a.paused&&Number.isFinite(a.duration)'):
+                          for i,key in enumerate(keys):await page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
+                          await audio.evaluate('(a)=>a.currentTime=a.duration-.3')
+                          await page.wait_for_function("!document.querySelector('form button').disabled",timeout=30000)
+                          await grade.click()
+                          assert await page.locator('form .result:visible').count()==3
+                          print('GRADE AFTER SESSION',await detail(),flush=True)
+                      else:print('GRADE NOT EXERCISED',flush=True)
+                      await c.close()
+                  await b.close()
+          asyncio.run(go())
+          PY
