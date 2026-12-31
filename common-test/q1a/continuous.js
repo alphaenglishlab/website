@@ -89,4 +89,5 @@
   status.textContent='移動前の位置で一時停止しています。';
  });
  restoreGrade();
+ if(phase==='ready')play.disabled=false;
 })();
