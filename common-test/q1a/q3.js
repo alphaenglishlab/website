@@ -45,4 +45,5 @@
  addEventListener('pagehide',()=>{if(['loading','playing'].includes(phase)){++task;opts.disabled=true;phase='interrupted';}});
  addEventListener('pageshow',()=>{if(phase==='interrupted'){phase='ready';btn.disabled=false;btn.textContent='放送を再開する';state.textContent='放送は一時停止しています。';}});
  restoreGrade();
+ if(phase==='ready')btn.disabled=false;
 })();
