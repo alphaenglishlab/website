@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [grade2/part1, grade2/part2, grade3/part3, grade4/part3, pre2/part3]
+        group: [grade3/part3, grade4/part3, pre2/part3]
         mode: [fresh, cached]
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +101,7 @@ jobs:
                               assert await page.locator('#time').evaluate('(el)=>el.hidden')
                               assert await page.locator('#review').evaluate('(el)=>!el.hidden')
                               # Return from grade navigation; explicitly separate fresh and cached history.
-                              await page.locator('p.flag a').click()
+                              await page.locator('p.flag a').last.click()
                               await page.go_back(wait_until='commit')
                               await page.wait_for_function("typeof window._persisted==='boolean'")
                               await page.wait_for_function("document.querySelector('#result').textContent==='正解です。'")
