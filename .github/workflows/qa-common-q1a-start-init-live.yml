@@ -20,7 +20,7 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           NUMBER=${{ matrix.number }} MODE=${{ matrix.mode }} python - <<'PY'
-          import asyncio,os,pathlib,re,subprocess,urllib.request,urllib.parse
+          import asyncio,os,pathlib,re,subprocess,urllib.request,urllib.parse,time
           from playwright.async_api import async_playwright
           live='https://alphaenglishlab.github.io/website/'
           parent='7f7ba465dbe4b77693986834b2f5af3425d95b30'
@@ -34,8 +34,12 @@ jobs:
           assets={path}
           for v in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
               if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
-          for v in assets:
-              assert urllib.request.urlopen(live+v,timeout=30).read()==old(v.split('?')[0]),v
+          for attempt in range(16):
+              stale=[v for v in assets if urllib.request.urlopen(live+v,timeout=30).read()!=old(v.split('?')[0])]
+              print('PAGES ASSET WAIT',attempt,stale,flush=True)
+              if not stale:break
+              time.sleep(10)
+          assert not stale,stale
           print('EXACT BASE',len(assets),path,flush=True)
           async def go():
               async with async_playwright() as p:
