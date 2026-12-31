@@ -61,4 +61,5 @@
  document.addEventListener('visibilitychange',tick);
  addEventListener('pagehide',()=>{if(['loading','playing'].includes(phase)){++task;opts.disabled=true;phase='interrupted';}});
  addEventListener('pageshow',()=>{if(phase==='interrupted'){phase='ready';btn.disabled=false;btn.textContent='放送を最初から聞く';state.textContent='放送が中断されました。最初から聞き直せます。';}});
+ if(phase==='ready')btn.disabled=false;
 })();
