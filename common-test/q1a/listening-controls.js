@@ -566,6 +566,7 @@
     window.addEventListener('pagehide', () => {
       parked = true;
       departure = null;
+      dropLoop();
       clearForDeparture();
       if (!audio.paused) audio.pause();
     });
