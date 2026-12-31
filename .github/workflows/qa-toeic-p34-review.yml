@@ -1,4 +1,4 @@
-name: TOEIC early start timing diagnostic
+name: TOEIC live start timing and review regression
 on:
   push:
     branches: [qa/toeic-p34-review-20261231]
@@ -10,16 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [candidate, ordinary]
+        variant: [delayed, ordinary]
         mode: [fresh, cached]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '84ce0127ded11106fb02424dcbec42f2bc090b41'
+          ref: 'c88f9286add5ada87d4fc497b270c3b75e1af19d'
       - run: pip install playwright==1.62.0
       - run: |
           VARIANT=${{ matrix.variant }} MODE=${{ matrix.mode }} python - <<'PY'
-          import asyncio,os,pathlib,re,urllib.request,urllib.parse
+          import asyncio,os,pathlib,re,urllib.request,urllib.parse,time
           from playwright.async_api import async_playwright
           base='https://alphaenglishlab.github.io/website/'
           variant=os.environ['VARIANT']; mode=os.environ['MODE']
@@ -28,11 +28,14 @@ jobs:
           for path in paths:
               for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
                   if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
-          changed=set(paths+['toeic/part4/second/stage.js','toeic/part3/playback.js'])
           for v in sorted(assets):
-              if v.split('?')[0] in changed:continue
-              assert urllib.request.urlopen(base+v,timeout=30).read()==pathlib.Path(v.split('?')[0]).read_bytes(),v
-          print('Exact unchanged public assets',sum(v.split('?')[0] not in changed for v in assets),flush=True)
+              expected=pathlib.Path(v.split('?')[0]).read_bytes()
+              for attempt in range(24):
+                  data=urllib.request.urlopen(base+v,timeout=30).read()
+                  if data==expected:break
+                  print('Waiting for Pages exact asset',v,attempt,flush=True);time.sleep(5)
+              assert data==expected,v
+          print('Exact public assets',len(assets),flush=True)
           async def go():
               async with async_playwright() as p:
                   b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
@@ -51,14 +54,9 @@ jobs:
                           async def js(route):
                               if state['delay']:
                                   requested.set();await hold.wait()
-                              code=pathlib.Path(script).read_text()
-                              await route.fulfill(status=200,content_type='text/javascript; charset=utf-8',body=code)
-                          async def html(route):
-                              code=pathlib.Path(path).read_text()
-                              await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=code)
-                          if variant=='candidate':
+                              await route.continue_()
+                          if variant=='delayed':
                               await page.route(re.compile(re.escape(base+script)+r'(?:\?.*)?$'),js)
-                              await page.route(re.compile(re.escape(base+path.rsplit('index.html',1)[0])+r'(?:index\.html)?(?:\?.*)?$'),html)
                           await page.goto(base+'toeic/practice/')
                           href='../part4/second/' if second else ('../part3/' if 'part3' in path else '../part4/')
                           start=page.locator('#broadcast' if second else '#start')
@@ -73,7 +71,7 @@ jobs:
                               start=page.locator('#broadcast' if second else '#start')
                               await start.wait_for(state='visible')
                               pre=await page.evaluate("()=>({binds:window._clickBinds,ready:document.readyState,disabled:document.querySelector('#broadcast,#start').disabled,paused:document.querySelector('#audio').paused})")
-                              assert pre['disabled']==(variant=='candidate'),pre
+                              assert pre['disabled']==(variant=='delayed'),pre
                               box=await start.bounding_box()
                               await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
                               await page.wait_for_timeout(250)
@@ -97,6 +95,17 @@ jobs:
                           assert await page.locator('form .result:visible').count()==3
                           await page.locator('#review summary').click()
                           assert await page.locator('#review').evaluate('(e)=>e.open')
+                          if not await page.locator('.listening-controls').evaluate('(e)=>e.open'):await page.locator('.listening-controls summary').click()
+                          await page.locator('.lc-rate').select_option('1.15')
+                          await page.wait_for_function("document.querySelector('#audio').playbackRate===1.15")
+                          await page.locator('.lc-loop').click()
+                          assert await page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                          await start.click();await page.wait_for_function("!document.querySelector('#audio').paused")
+                          await start.click();await page.wait_for_function("document.querySelector('#audio').paused")
+                          assert await page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
+                          await start.click();await page.wait_for_function("!document.querySelector('#audio').paused")
+                          await page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                          await page.wait_for_function("document.querySelector('#audio').currentTime<2 && !document.querySelector('#audio').paused")
                           await page.locator('nav a').last.click()
                           await page.go_back(wait_until='commit')
                           await page.wait_for_function("typeof window._persisted==='boolean'")
@@ -104,6 +113,8 @@ jobs:
                           assert await page.evaluate('window._persisted')==(mode=='cached')
                           assert await page.locator('form .result:visible').count()==3
                           assert await page.locator('#audio').evaluate('(a)=>a.paused && !a.loop')
+                          assert await page.locator('.lc-loop').get_attribute('aria-pressed')=='false'
+                          assert float(await page.locator('.lc-rate').input_value())==await page.locator('#audio').evaluate('(a)=>a.playbackRate')
                           print('PASS',variant,mode,width,path,'persisted=',await page.evaluate("window._persisted"),flush=True)
                           await page.reload(wait_until='domcontentloaded')
                           assert await start.is_enabled()
