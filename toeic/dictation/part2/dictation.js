@@ -68,3 +68,6 @@ audio.addEventListener('play',()=>{button.textContent='一時停止';playState.t
 audio.addEventListener('pause',()=>{button.textContent='会話を再生';if(!audio.ended)playState.textContent='一時停止中';});
 audio.addEventListener('ended',()=>{button.textContent='会話を再生';playState.textContent='再生が終了しました。';});
 window.addEventListener('pagehide',()=>audio.pause());
+x.forEach(input=>{input.disabled=false;});
+form.querySelector('button[type=submit]').disabled=false;
+button.disabled=false;

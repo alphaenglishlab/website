@@ -132,4 +132,6 @@ function renderGrade(draft){
 }
 $('grade').onclick=()=>{const draft=values();renderGrade(draft);save();persistSubmitted(draft);};
 activate(fromURL());
+$('play').disabled=false;
+$('grade').disabled=false;
 })();
