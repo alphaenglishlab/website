@@ -22,3 +22,10 @@
 .listening-volume output{font-variant-numeric:tabular-nums;text-align:right}
 .listening-volume [role=status],.listening-volume button{grid-column:1/-1;margin:0;font-size:.9rem}
 .listening-volume button{justify-self:start;min-height:44px;padding:.35rem .6rem}
+
+/* Dictation at narrow widths: keep touch controls inside their panels at enlarged text. */
+@media(max-width:360px){
+ body:has(audio[data-listening-controls="dictation"]) .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}
+ body:has(audio[data-listening-controls="dictation"]) .listening-controls .lc-row>label{min-width:0;max-width:100%}
+ body:has(audio[data-listening-controls="dictation"]) .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}
+}
