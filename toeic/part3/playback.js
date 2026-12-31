@@ -2,6 +2,7 @@
 const start=document.querySelector('#start'), audio=document.querySelector('#audio'), status=document.querySelector('#play-status'), grade=document.querySelector('button[type="submit"]');
 let playTicket=0;
 let phase='ready';
+start.disabled=false;
 // A completed result restored by app.js is already past the broadcast.
 if(document.querySelector('form[data-history-grade-restored="true"]')){
  phase='ended';grade.disabled=false;
