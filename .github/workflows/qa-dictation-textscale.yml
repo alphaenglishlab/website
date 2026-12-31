@@ -1,4 +1,4 @@
-name: QA listening dictation enlarged text and control focus
+name: QA candidate narrow dictation controls
 on:
   push:
     branches: [qa/dictation-textscale-20270101]
@@ -25,6 +25,15 @@ jobs:
             /assets/
             /audio/
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7258a5549221f0fb695950fd244f98c603a449f9
+          path: candidate
+          persist-credentials: false
+          sparse-checkout: |
+            /assets/listening-controls.css
+            /common-test/q1a/listening-controls.css
+          sparse-checkout-cone-mode: false
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk
@@ -32,11 +41,17 @@ jobs:
           pip install playwright==1.62.0
       - run: |
           WIDTH=${{ matrix.width }} SCALE=${{ matrix.scale }} python - <<'PY'
-          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
           from playwright.async_api import async_playwright
           width=int(os.environ['WIDTH']);scale=int(os.environ['SCALE'])
           base='https://alphaenglishlab.github.io/website/'
-          cases=[('TOEIC','toeic/dictation/part2/no07.html','#play-body','audio','form input[type=text]'),('CT','common-test/q1a/dictation.html?q=1','#play','#audio','#inputs input'),('EIKEN','dictation/practice.html?grade=3','#play','#audio','.cloze-passage input')]
+          scopes=subprocess.check_output(['git','grep','-l','data-listening-controls="dictation"','HEAD','--','*.html'],text=True).splitlines()
+          print('SHARED CSS DICTATION SCOPE',scopes,flush=True)
+          assert all(v.split(':',1)[1].startswith(('toeic/dictation/','dictation/')) for v in scopes),scopes
+          ct_scope=subprocess.check_output(['git','grep','-l','id="inputs"','HEAD','--','common-test/q1a/*.html'],text=True).splitlines()
+          print('CT LOCAL DICTATION SCOPE',ct_scope,flush=True)
+          assert ct_scope==['HEAD:common-test/q1a/dictation.html'],ct_scope
+          cases=[('TOEIC'+str(n),'toeic/dictation/part2/no%02d.html'%n,'#play-body','audio','form input[type=text]') for n in range(7,13)]+[('CT'+str(n),'common-test/q1a/dictation.html?q='+str(n),'#play','#audio','#inputs input') for n in range(1,5)]+[('EIKEN'+g,'dictation/practice.html?grade='+g,'#play','#audio','.cloze-passage input') for g in ['3','pre2','2']]
           def exact(path):
               path=path.split('?')[0]
               b=pathlib.Path(path).read_bytes()
@@ -54,6 +69,50 @@ jobs:
                       c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                       page=await c.new_page();page.set_default_timeout(20000);errs=[]
                       page.on('pageerror',lambda e:errs.append(str(e)))
+                      css='common-test/q1a/listening-controls.css' if name.startswith('CT') else 'assets/listening-controls.css'
+                      hits=[]
+                      async def replace(route):
+                          hits.append(route.request.url)
+                          await route.fulfill(status=200,content_type='text/css',body=pathlib.Path('candidate/'+css).read_bytes())
+                      await page.route(re.compile(re.escape(base+css)+r'(?:\?.*)?
+                      await page.goto(base+path);await page.wait_for_function("(s)=>!document.querySelector(s).disabled",arg=play)
+                      await page.add_style_tag(content='html{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important} body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
+                      await page.evaluate('document.fonts.ready')
+                      await page.locator('details.listening-controls summary').click()
+                      volume=page.locator('.listening-volume input[type=range]');rate=page.locator('.lc-rate')
+                      await page.locator(play).click()
+                      await page.wait_for_function("(s)=>!document.querySelector(s).paused&&document.querySelector(s).currentTime>.2",arg=media)
+                      audio_url=await page.locator(media).evaluate('(a)=>a.currentSrc')
+                      expected=urllib.parse.unquote(audio_url.removeprefix(base)).split('?')[0];exact(expected);assets.add(expected)
+                      await volume.focus();await volume.press('End')
+                      await page.wait_for_function("document.querySelector('.listening-volume output').textContent==='150%'")
+                      assert await volume.evaluate("(e)=>document.activeElement===e")
+                      await rate.select_option('1.15');await page.wait_for_function("(s)=>document.querySelector(s).playbackRate===1.15",arg=media)
+                      await rate.focus();await rate.press('ArrowDown');await page.wait_for_function("(s)=>document.querySelector(s).playbackRate===1.25",arg=media)
+                      assert await rate.evaluate("(e)=>document.activeElement===e")
+                      m=await page.evaluate("""()=>{const v=document.querySelector('.listening-volume'),c=document.querySelector('details.listening-controls'); const rect=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x*100)/100,w:Math.round(r.width*100)/100,right:Math.round(r.right*100)/100,h:Math.round(r.height*100)/100,scroll:e.scrollWidth,client:e.clientWidth}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,root:getComputedStyle(document.documentElement).fontSize,v:rect(v),label:rect(v.querySelector('label')),slider:rect(v.querySelector('input')),out:rect(v.querySelector('output')),c:rect(c),rate:rect(c.querySelector('.lc-rate')),row:rect(c.querySelector('.lc-row')),buttons:[...c.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width).map(e=>[e.textContent,rect(e)])}}""")
+                      print('GEOMETRY',name,width,scale,json.dumps(m,ensure_ascii=False),flush=True)
+                      touch=[]
+                      await volume.scroll_into_view_if_needed()
+                      vb=await volume.bounding_box()
+                      for f in [.2,.5,.8]:
+                          await page.touchscreen.tap(vb['x']+f*vb['width'],vb['y']+vb['height']/2)
+                          await page.wait_for_timeout(250)
+                          touch.append(await volume.evaluate('(e)=>({value:e.value,readout:e.parentElement.querySelector(\"output\").textContent})'))
+                      print('TOUCH',name,width,scale,touch,flush=True)
+                      assert len(hits)==1,hits
+                      assert m['scroll']==m['w'] and m['v']['scroll']<=m['v']['client']+1 and m['row']['scroll']<=m['row']['client']+1 and m['c']['scroll']<=m['c']['client']+1,m
+                      assert m['out']['right']<=m['v']['right']+.1 and m['rate']['right']<=m['c']['right']+.1,m
+                      assert m['slider']['w']>=48 and m['slider']['h']>=44,m
+                      assert all(t['readout']==t['value']+'%' for t in touch),touch
+                      assert int(touch[0]['value'])<int(touch[1]['value'])<int(touch[2]['value']),touch
+                      print('CONTROL PASS',name,width,scale,'assets',len(assets),'errors',errs,'candidate CSS hits',hits,flush=True)
+                      assert not errs,errs
+                      await c.close()
+                  await b.close()
+          asyncio.run(go())
+          PY
+),replace)
                       await page.goto(base+path);await page.wait_for_function("(s)=>!document.querySelector(s).disabled",arg=play)
                       await page.add_style_tag(content='html{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important} body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
                       await page.evaluate('document.fonts.ready')
