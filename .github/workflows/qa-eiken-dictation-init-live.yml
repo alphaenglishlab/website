@@ -1,0 +1,139 @@
+name: Live Eiken dictation early-interaction regression
+on:
+  push:
+    branches: [qa/eiken-dictation-init-live-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ['3-01','3-02','3-03','3-04','pre2-01','2-p1-02','2-p1-04','2-p2-03','5','4','pre2plus','pre1','1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '7ce48a0de1fafd9e9112f61b501d2b9c1a3c6cdf'
+          fetch-depth: 1
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          ITEM=${{ matrix.item }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.request,urllib.parse,json,time
+          from playwright.async_api import async_playwright
+          live='https://alphaenglishlab.github.io/website/'
+          item=os.environ['ITEM'];level=item.split('-')[0];available='-' in item
+          path='dictation/practice.html';script='dictation/dictation.js'
+          url=live+path+'?grade='+level
+          def merged(p):return pathlib.Path(p).read_bytes()
+          assets={path}
+          for v in re.findall(r'(?:src|href)="([^"]+)"',merged(path).decode()):
+              if v.split('?')[0].endswith(('.js','.css')):assets.add(urllib.parse.urljoin(path,v))
+          data=json.loads(re.search(r'window.AlphaDictation=(.*?);\n',merged(script).decode(),re.S).group(1))
+          assets.update('dictation/'+x['audio']['path'] for x in data if x['id']!='pre1-p2-01' and x['level']==level)
+          for v in assets:
+              for attempt in range(16):
+                  try:
+                      actual=urllib.request.urlopen(live+v,timeout=30).read()
+                      if actual==merged(v.split('?')[0]):break
+                  except Exception as e:print('WAIT',v,type(e).__name__,flush=True)
+                  time.sleep(5)
+              else:raise AssertionError('Pages did not converge: '+v)
+          print('EXACT MERGED LIVE',len(assets),item,flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  for mode in ['fresh','cached']:
+                      b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+                      print('Chrome',b.version,mode,flush=True)
+                      for width in [320,360]:
+                          for variant in ['held','ordinary']:
+                              ctx=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                              page=await ctx.new_page();page.set_default_timeout(20000)
+                              await page.add_init_script("""window._earlySubmit=0;window._early=true;document.addEventListener('submit',e=>{if(window._early){window._earlySubmit++;e.preventDefault();}},true);window.addEventListener('pageshow',e=>window._persisted=e.persisted);""")
+                              hold=asyncio.Event(); requested=asyncio.Event()
+                              delayed=variant=='held'
+                              async def js(route):
+                                  response=await route.fetch();code=await response.body()
+                                  assert code==merged(script)
+                                  if delayed:
+                                      requested.set();await hold.wait()
+                                  await route.fulfill(response=response,body=code)
+                              if variant=='held':await page.route(re.compile(re.escape(live+script)+r'(?:\?.*)?$'),js)
+                              await page.goto(url,wait_until='commit')
+                              play=page.locator('#play');grade=page.locator('#grade');reveal=page.locator('#reveal');retry=page.locator('#retry');nextbtn=page.locator('#next-question')
+                              media=page.locator('#audio');result=page.locator('#result');score=page.locator('#score')
+                              if delayed:
+                                  await asyncio.wait_for(requested.wait(),30);await grade.wait_for(state='visible')
+                                  pre=await page.evaluate("""()=>Object.fromEntries(['play','repeat','stop','grade','reveal','retry','next-question','answer'].map(id=>[id,document.getElementById(id).disabled]))""")
+                                  assert all(pre.values()),pre
+                                  for button in [grade,reveal,retry]:
+                                      await button.scroll_into_view_if_needed();box=await button.bounding_box()
+                                      await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                                  await page.wait_for_timeout(100)
+                                  assert await page.evaluate('window._earlySubmit')==0
+                                  assert not await result.is_visible()
+                                  assert await media.evaluate('(a)=>a.paused && a.currentTime==0')
+                                  print('EARLY BLOCKED',mode,item,width,pre,flush=True)
+                                  hold.set()
+                              await page.wait_for_load_state('domcontentloaded')
+                              await page.evaluate('window._early=false')
+                              delayed=False
+                              if not available:
+                                  async def unavailable():
+                                      assert not await page.locator('#practice-card').is_visible()
+                                      assert not await result.is_visible()
+                                      assert await play.is_disabled() and await grade.is_disabled() and await reveal.is_disabled() and await retry.is_disabled() and await nextbtn.is_disabled()
+                                      assert '準備中' in await page.locator('#level-status').inner_text()
+                                      assert await media.get_attribute('src') is None
+                                  await unavailable()
+                                  await page.locator('nav[aria-label="現在の位置"] a').last.click()
+                                  await page.go_back(wait_until='commit')
+                                  await page.wait_for_function("typeof window._persisted==='boolean'")
+                                  assert await page.evaluate('window._persisted')==(mode=='cached')
+                                  await unavailable()
+                                  print('PASS LIVE unavailable',variant,mode,item,width,flush=True)
+                                  await ctx.close()
+                                  continue
+                              await page.locator('#question-picker button[value="'+item+'"]').click()
+                              assert await play.is_enabled() and await grade.is_enabled() and await reveal.is_enabled() and await retry.is_enabled()
+                              assert await media.evaluate('(a)=>a.paused')
+                              await play.click()
+                              await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                              await page.locator('#stop').click()
+                              await page.wait_for_function("document.querySelector('#audio').paused && !document.querySelector('#play').disabled")
+                              await grade.click()
+                              assert '0%' in await score.inner_text() and await result.is_visible() and await nextbtn.is_enabled()
+                              assert await reveal.is_disabled()
+                              await retry.click()
+                              assert not await result.is_visible() and await reveal.is_enabled()
+                              await reveal.click()
+                              assert '正解を表示' in await score.inner_text() and await nextbtn.is_enabled()
+                              await retry.click()
+                              assert not await result.is_visible() and await reveal.is_enabled()
+                              targets=await page.evaluate("(q)=>DictationGrade.exercise(AlphaDictation.find(x=>x.id===q)).targets",item)
+                              fields=page.locator('#cloze-passage input')
+                              assert await fields.count()==len(targets)
+                              for i,v in enumerate(targets):
+                                  assert await fields.nth(i).is_enabled()
+                                  await fields.nth(i).fill(v)
+                              await grade.click()
+                              assert '100%' in await score.inner_text() and await result.is_visible()
+                              assert await nextbtn.is_enabled() and await page.locator('#translation-panel').is_visible()
+                              before=await page.locator('#record').inner_text()
+                              await page.locator('nav[aria-label="現在の位置"] a').last.click()
+                              await page.go_back(wait_until='commit')
+                              await page.wait_for_function("typeof window._persisted==='boolean'")
+                              assert await page.evaluate('window._persisted')==(mode=='cached')
+                              await page.locator('#question-picker button[value="'+item+'"]').click()
+                              assert '100%' in await score.inner_text() and await result.is_visible()
+                              assert await page.locator('#record').inner_text()==before
+                              assert await media.evaluate('(a)=>a.paused && !a.loop')
+                              assert await nextbtn.is_enabled() and await retry.is_enabled()
+                              await nextbtn.click()
+                              assert await page.locator('#item').input_value() in [x['id'] for x in data if x['level']==level]
+                              print('PASS LIVE',variant,mode,item,width,flush=True)
+                              await ctx.close()
+                      await b.close()
+          asyncio.run(go())
+          PY
