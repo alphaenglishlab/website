@@ -25,7 +25,11 @@ jobs:
             /assets/
             /audio/
           sparse-checkout-cone-mode: false
-      - run: pip install playwright==1.62.0
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          fc-list :lang=ja | head -10
+          pip install playwright==1.62.0
       - run: |
           WIDTH=${{ matrix.width }} SCALE=${{ matrix.scale }} python - <<'PY'
           import asyncio,os,pathlib,re,urllib.parse,urllib.request,json
@@ -51,7 +55,8 @@ jobs:
                       page=await c.new_page();page.set_default_timeout(20000);errs=[]
                       page.on('pageerror',lambda e:errs.append(str(e)))
                       await page.goto(base+path);await page.wait_for_function("(s)=>!document.querySelector(s).disabled",arg=play)
-                      if scale==150:await page.add_style_tag(content='html{font-size:150%!important}')
+                      await page.add_style_tag(content='html{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important} body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
+                      await page.evaluate('document.fonts.ready')
                       await page.locator('details.listening-controls summary').click()
                       volume=page.locator('.listening-volume input[type=range]');rate=page.locator('.lc-rate')
                       await page.locator(play).click()
@@ -66,6 +71,14 @@ jobs:
                       assert await rate.evaluate("(e)=>document.activeElement===e")
                       m=await page.evaluate("""()=>{const v=document.querySelector('.listening-volume'),c=document.querySelector('details.listening-controls'); const rect=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x*100)/100,w:Math.round(r.width*100)/100,right:Math.round(r.right*100)/100,h:Math.round(r.height*100)/100,scroll:e.scrollWidth,client:e.clientWidth}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,root:getComputedStyle(document.documentElement).fontSize,v:rect(v),label:rect(v.querySelector('label')),slider:rect(v.querySelector('input')),out:rect(v.querySelector('output')),c:rect(c),rate:rect(c.querySelector('.lc-rate')),row:rect(c.querySelector('.lc-row')),buttons:[...c.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width).map(e=>[e.textContent,rect(e)])}}""")
                       print('GEOMETRY',name,width,scale,json.dumps(m,ensure_ascii=False),flush=True)
+                      touch=[]
+                      await volume.scroll_into_view_if_needed()
+                      vb=await volume.bounding_box()
+                      for f in [.2,.5,.8]:
+                          await page.touchscreen.tap(vb['x']+f*vb['width'],vb['y']+vb['height']/2)
+                          await page.wait_for_timeout(250)
+                          touch.append(await volume.evaluate('(e)=>({value:e.value,readout:e.parentElement.querySelector(\"output\").textContent})'))
+                      print('TOUCH',name,width,scale,touch,flush=True)
                       print('CONTROL PASS',name,width,scale,'assets',len(assets),'errors',errs,flush=True)
                       assert not errs,errs
                       await c.close()
