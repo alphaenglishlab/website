@@ -1,4 +1,4 @@
-name: TOEIC P3 P4 review history diagnostic
+name: TOEIC early start timing diagnostic
 on:
   push:
     branches: [qa/toeic-p34-review-20261231]
@@ -10,8 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [candidate]
-        mode: [fresh]
+        variant: [baseline, candidate]
+        mode: [fresh, cached]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,8 +19,9 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           VARIANT=${{ matrix.variant }} MODE=${{ matrix.mode }} python - <<'PY'
-          import pathlib,os,threading,http.server,re,urllib.request,urllib.parse,json,time
-          from playwright.sync_api import sync_playwright
+          import asyncio,os,pathlib,re,urllib.request,urllib.parse
+          from playwright.async_api import async_playwright
+          base='https://alphaenglishlab.github.io/website/'
           variant=os.environ['VARIANT']; mode=os.environ['MODE']
           paths=['toeic/part3/index.html','toeic/part4/index.html','toeic/part4/second/index.html']
           assets=set(paths)
@@ -28,103 +29,84 @@ jobs:
               for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()):
                   if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
           for v in sorted(assets):
-              expected=pathlib.Path(v.split('?')[0]).read_bytes()
-              for attempt in range(24):
-                  data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
-                  if data==expected:break
-                  print('Waiting for Pages exact asset',v,attempt,flush=True);time.sleep(5)
-              assert data==expected,v
+              assert urllib.request.urlopen(base+v,timeout=30).read()==pathlib.Path(v.split('?')[0]).read_bytes(),v
           print('Exact public assets',len(assets),flush=True)
-          class Quiet(http.server.SimpleHTTPRequestHandler):
-              def log_message(self,*args):pass
-              def send_head(self):
-                  if not self.headers.get('Range') or not self.path.split('?')[0].endswith('.wav'):return super().send_head()
-                  p=pathlib.Path(self.translate_path(self.path))
-                  if not p.is_file():return super().send_head()
-                  size=p.stat().st_size
-                  m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])
-                  if not m:return super().send_head()
-                  start=int(m[1]);end=min(int(m[2]) if m[2] else size-1,size-1)
-                  if start>end or start>=size:self.send_error(416);return None
-                  self.send_response(206);self.send_header('Content-Type','audio/wav');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {start}-{end}/{size}');self.send_header('Content-Length',str(end-start+1));self.end_headers()
-                  f=p.open('rb');f.seek(start);self._remaining=end-start+1
-                  return f
-              def copyfile(self,source,outputfile):
-                  remain=getattr(self,'_remaining',None)
-                  if remain is None:return super().copyfile(source,outputfile)
-                  try:
-                      while remain>0:
-                          data=source.read(min(65536,remain))
-                          if not data:break
-                          outputfile.write(data);remain-=len(data)
-                  except (BrokenPipeError,ConnectionResetError):pass
-                  finally:self._remaining=None
-          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Quiet)
-          threading.Thread(target=server.serve_forever,daemon=True).start()
-          base='https://alphaenglishlab.github.io/website/'
-          with sync_playwright() as p:
-              b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
-              print('Chrome',b.version,variant,mode,flush=True)
-              for width in [320,360]:
-                  for path,keys in zip(paths,[[1,3,0],[2,1,3],[2,3,1]]):
-                      c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
-                      page=c.new_page();page.set_default_timeout(18000)
-                      page.on('requestfailed',lambda req:print('REQUEST FAILED',req.url,req.failure,flush=True))
-                      page.on('pageerror',lambda error:print('PAGE ERROR',error,flush=True))
-                      page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
-                      page.goto(base+'toeic/practice/')
-                      page.locator('a[href="'+{'toeic/part3/index.html':'../part3/','toeic/part4/index.html':'../part4/','toeic/part4/second/index.html':'../part4/second/'}[path]+'"]').click()
-                      start=page.locator('#broadcast' if 'second' in path else '#start')
-                      grade=page.locator('form button').last
-                      assert page.locator('.lc-loop').is_hidden()
-                      start.click()
-                      try:page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
-                      except Exception:
-                          print('MEDIA START STATE',path,width,page.evaluate("()=>{let a=document.querySelector('#audio');return {error:a.error?.message,code:a.error?.code,ready:a.readyState,network:a.networkState,paused:a.paused,duration:a.duration,src:a.currentSrc,start:document.querySelector('#broadcast,#start')?.textContent,status:document.querySelector('#play-status,#player-state')?.textContent}}"),flush=True)
-                          raise
-                      assert grade.is_disabled() and page.locator('.lc-loop').is_hidden()
-                      for i,key in enumerate(keys):
-                          page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
-                      page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
-                      page.wait_for_function("!document.querySelector('form button').disabled")
-                      grade.click()
-                      page.locator('#review').wait_for(state='visible')
-                      assert page.locator('form .result:visible').count()==3
-                      assert all('正解です。'==v.strip() for v in page.locator('form .result').all_text_contents())
-                      page.locator('#review summary').click()
-                      assert page.locator('#review').evaluate('(e)=>e.open')
-                      if page.locator('.listening-controls').get_attribute('open') is None:page.locator('.listening-controls summary').click()
-                      page.locator('.lc-rate').select_option('1.15')
-                      page.wait_for_function("document.querySelector('#audio').playbackRate===1.15")
-                      page.locator('.lc-loop').click()
-                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
-                      start.click();page.wait_for_function("!document.querySelector('#audio').paused")
-                      start.click();page.wait_for_function("document.querySelector('#audio').paused")
-                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='true'
-                      start.click();page.wait_for_function("!document.querySelector('#audio').paused")
-                      page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
-                      page.wait_for_function("document.querySelector('#audio').currentTime<2 && !document.querySelector('#audio').paused")
-                      page.locator('nav a').last.click()
-                      page.go_back(wait_until='commit')
-                      page.wait_for_function("typeof window._persisted==='boolean'")
-                      assert page.evaluate("window._persisted")== (mode=='cached'), (path,mode,page.evaluate("window._persisted"))
-                      page.wait_for_timeout(250)
-                      assert page.locator('#audio').evaluate('(a)=>a.paused && !a.loop')
-                      assert page.locator('.lc-loop').get_attribute('aria-pressed')=='false'
-                      assert page.locator('.lc-rate').input_value()==str(page.locator('#audio').evaluate('(a)=>a.playbackRate')).rstrip('0').rstrip('.') 
-                      assert page.locator('form .result:visible').count()==3
-                      opened=page.locator('#review').evaluate('(e)=>e.open')
-                      assert opened==(variant=='candidate' or mode=='cached'),(path,variant,mode,opened)
-                      if opened:page.locator('#review summary').click()
-                      page.wait_for_timeout(250)
-                      page.locator('nav a').last.click();page.go_back(wait_until='commit');page.wait_for_timeout(250)
-                      assert page.locator('#review').is_visible() and not page.locator('#review').evaluate('(e)=>e.open')
-                      page.locator('fieldset').first.locator('input:not(:checked)').first.check()
-                      assert page.locator('#review').is_hidden()
-                      assert page.locator('form .result:visible').count()==0
-                      page.locator('nav a').last.click();page.go_back(wait_until='commit');page.wait_for_timeout(250)
-                      assert page.locator('#review').is_hidden() and page.locator('form .result:visible').count()==0
-                      print('PASS',variant,mode,width,path,'open restored=',opened,flush=True)
-                      c.close()
-              b.close()
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+                  print('Chrome',b.version,variant,mode,flush=True)
+                  for width in [320,360]:
+                      for path,keys in zip(paths,[[1,3,0],[2,1,3],[2,3,1]]):
+                          c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                          page=await c.new_page();page.set_default_timeout(20000)
+                          page.on('requestfailed',lambda req:print('REQUEST FAILED',req.url,req.failure,flush=True))
+                          page.on('pageerror',lambda err:print('PAGE ERROR',err,flush=True))
+                          await page.add_init_script("""window._clickBinds=0;const original=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(type,fn,opts){if(type==='click' && (this.id==='start'||this.id==='broadcast'))window._clickBinds++;return original.call(this,type,fn,opts)};window.addEventListener('pageshow',e=>window._persisted=e.persisted);""")
+                          second='second' in path
+                          script='toeic/part4/second/stage.js' if second else 'toeic/part3/playback.js'
+                          hold=asyncio.Event(); requested=asyncio.Event()
+                          state={'delay':True}
+                          async def js(route):
+                              if state['delay']:
+                                  requested.set();await hold.wait()
+                              code=pathlib.Path(script).read_text()
+                              if variant=='candidate':
+                                  if second:code=code.replace('\nrestoreGrade();','\nstart.disabled=false;\nrestoreGrade();')
+                                  else:code=code.replace("let phase='ready';","let phase='ready';\nstart.disabled=false;")
+                              await route.fulfill(status=200,content_type='text/javascript; charset=utf-8',body=code)
+                          async def html(route):
+                              code=pathlib.Path(path).read_text()
+                              if variant=='candidate':
+                                  code=code.replace('<button id="broadcast" type="button">','<button id="broadcast" type="button" disabled>') if second else code.replace('<button id="start" type="button">','<button id="start" type="button" disabled>')
+                              await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=code)
+                          await page.route(re.compile(re.escape(base+script)+r'(?:\?.*)?$'),js)
+                          if variant=='candidate':
+                              await page.route(re.compile(re.escape(base+path.rsplit('index.html',1)[0])+r'(?:index\.html)?(?:\?.*)?$'),html)
+                          await page.goto(base+'toeic/practice/')
+                          href='../part4/second/' if second else ('../part3/' if 'part3' in path else '../part4/')
+                          await page.locator('a[href="'+href+'"]').click(no_wait_after=True)
+                          await asyncio.wait_for(requested.wait(),20)
+                          start=page.locator('#broadcast' if second else '#start')
+                          await start.wait_for(state='visible')
+                          pre=await page.evaluate("()=>({binds:window._clickBinds,ready:document.readyState,disabled:document.querySelector('#broadcast,#start').disabled,paused:document.querySelector('#audio').paused})")
+                          assert pre['disabled']==(variant=='candidate'),pre
+                          box=await start.bounding_box()
+                          await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                          await page.wait_for_timeout(250)
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused')
+                          hold.set()
+                          await page.wait_for_load_state('domcontentloaded')
+                          await page.wait_for_function("window._clickBinds>=2")
+                          assert await start.is_enabled()
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused')
+                          print('EARLY',path,width,pre,'after binding click count',await page.evaluate('window._clickBinds'),flush=True)
+                          # Disable the delay on return. Routing may disable HTTP cache but not necessarily BFCache.
+                          state['delay']=False
+                          await start.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                          assert await page.locator('form button').last.is_disabled()
+                          for i,key in enumerate(keys):await page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
+                          await page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                          await page.wait_for_function("!document.querySelector('form button').disabled")
+                          await page.locator('form button').last.click()
+                          await page.locator('#review').wait_for(state='visible')
+                          assert await page.locator('form .result:visible').count()==3
+                          await page.locator('#review summary').click()
+                          assert await page.locator('#review').evaluate('(e)=>e.open')
+                          await page.locator('nav a').last.click()
+                          await page.go_back(wait_until='domcontentloaded')
+                          await page.wait_for_function("typeof window._persisted==='boolean'")
+                          assert await page.locator('#review').evaluate('(e)=>e.open')
+                          assert await page.locator('form .result:visible').count()==3
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused && !a.loop')
+                          print('PASS',variant,mode,width,path,'persisted=',await page.evaluate("window._persisted"),flush=True)
+                          await page.reload(wait_until='domcontentloaded')
+                          assert await start.is_enabled()
+                          assert await page.locator('#audio').evaluate('(a)=>a.paused')
+                          await start.click()
+                          await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0",timeout=45000)
+                          print('REFRESH PASS',variant,mode,width,path,flush=True)
+                          await c.close()
+                  await b.close()
+          asyncio.run(go())
           PY
