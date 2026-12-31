@@ -74,7 +74,7 @@ jobs:
                       async def replace(route):
                           hits.append(route.request.url)
                           await route.fulfill(status=200,content_type='text/css',body=pathlib.Path('candidate/'+css).read_bytes())
-                      await page.route(re.compile(re.escape(base+css)+r'(?:\?.*)?
+                      await page.route(re.compile(re.escape(base+css)+r'(?:\?.*)?$'),replace)
                       await page.goto(base+path);await page.wait_for_function("(s)=>!document.querySelector(s).disabled",arg=play)
                       await page.add_style_tag(content='html{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important} body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
                       await page.evaluate('document.fonts.ready')
@@ -107,38 +107,6 @@ jobs:
                       assert all(t['readout']==t['value']+'%' for t in touch),touch
                       assert int(touch[0]['value'])<int(touch[1]['value'])<int(touch[2]['value']),touch
                       print('CONTROL PASS',name,width,scale,'assets',len(assets),'errors',errs,'candidate CSS hits',hits,flush=True)
-                      assert not errs,errs
-                      await c.close()
-                  await b.close()
-          asyncio.run(go())
-          PY
-),replace)
-                      await page.goto(base+path);await page.wait_for_function("(s)=>!document.querySelector(s).disabled",arg=play)
-                      await page.add_style_tag(content='html{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important} body{font-family:"Noto Sans CJK JP",system-ui,sans-serif!important}'+('html{font-size:150%!important}' if scale==150 else ''))
-                      await page.evaluate('document.fonts.ready')
-                      await page.locator('details.listening-controls summary').click()
-                      volume=page.locator('.listening-volume input[type=range]');rate=page.locator('.lc-rate')
-                      await page.locator(play).click()
-                      await page.wait_for_function("(s)=>!document.querySelector(s).paused&&document.querySelector(s).currentTime>.2",arg=media)
-                      audio_url=await page.locator(media).evaluate('(a)=>a.currentSrc')
-                      expected=urllib.parse.unquote(audio_url.removeprefix(base)).split('?')[0];exact(expected);assets.add(expected)
-                      await volume.focus();await volume.press('End')
-                      await page.wait_for_function("document.querySelector('.listening-volume output').textContent==='150%'")
-                      assert await volume.evaluate("(e)=>document.activeElement===e")
-                      await rate.select_option('1.15');await page.wait_for_function("(s)=>document.querySelector(s).playbackRate===1.15",arg=media)
-                      await rate.focus();await rate.press('ArrowDown');await page.wait_for_function("(s)=>document.querySelector(s).playbackRate===1.25",arg=media)
-                      assert await rate.evaluate("(e)=>document.activeElement===e")
-                      m=await page.evaluate("""()=>{const v=document.querySelector('.listening-volume'),c=document.querySelector('details.listening-controls'); const rect=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x*100)/100,w:Math.round(r.width*100)/100,right:Math.round(r.right*100)/100,h:Math.round(r.height*100)/100,scroll:e.scrollWidth,client:e.clientWidth}};return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,root:getComputedStyle(document.documentElement).fontSize,v:rect(v),label:rect(v.querySelector('label')),slider:rect(v.querySelector('input')),out:rect(v.querySelector('output')),c:rect(c),rate:rect(c.querySelector('.lc-rate')),row:rect(c.querySelector('.lc-row')),buttons:[...c.querySelectorAll('button')].filter(e=>e.getBoundingClientRect().width).map(e=>[e.textContent,rect(e)])}}""")
-                      print('GEOMETRY',name,width,scale,json.dumps(m,ensure_ascii=False),flush=True)
-                      touch=[]
-                      await volume.scroll_into_view_if_needed()
-                      vb=await volume.bounding_box()
-                      for f in [.2,.5,.8]:
-                          await page.touchscreen.tap(vb['x']+f*vb['width'],vb['y']+vb['height']/2)
-                          await page.wait_for_timeout(250)
-                          touch.append(await volume.evaluate('(e)=>({value:e.value,readout:e.parentElement.querySelector(\"output\").textContent})'))
-                      print('TOUCH',name,width,scale,touch,flush=True)
-                      print('CONTROL PASS',name,width,scale,'assets',len(assets),'errors',errs,flush=True)
                       assert not errs,errs
                       await c.close()
                   await b.close()
