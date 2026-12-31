@@ -1,4 +1,4 @@
-name: CT Q1A real mobile rate history audit
+name: CT Q1A marker-only candidate history rate regression
 on:
   push:
     branches: [dot/qa-ct-q1a-rate-history-20261231]
@@ -14,7 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6a06aabf19ace8544c22efec2460ff994b538000
+          ref: fc58241f561a593ab5385eb6db2bc6ae7a6b1504
+          fetch-depth: 7
           persist-credentials: false
           sparse-checkout: |
             common-test
@@ -25,6 +26,10 @@ jobs:
           python - <<'PY'
           import pathlib, subprocess, hashlib, urllib.request, urllib.parse, re
           paths=['common-test/q1a/'+p for p in ['q1.html','q2.html','q3.html','q4.html','continuous.html','dictation.html','index.html']]
+          old='6a06aabf19ace8544c22efec2460ff994b538000'
+          assert sorted(subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines())==sorted(paths[:5])
+          for path in paths[:5]:
+            prior=subprocess.check_output(['git','show',old+':'+path]);assert pathlib.Path(path).read_bytes()==prior.replace(b'data-listening-controls="exam"',b'data-listening-controls="exam" data-listening-rate-sync="true"',1)
           refs=set(paths)
           for path in paths:
             content=pathlib.Path(path).read_text()
@@ -33,16 +38,42 @@ jobs:
           for v in sorted(refs):
             data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
             got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            expect=subprocess.check_output(['git','rev-parse',old+':'+v.split('?')[0]],text=True).strip()
             assert got==expect,(v,got,expect)
-          print('Exact live blobs',len(refs))
+          print('Exact five marker changes and old live blobs',len(refs))
           PY
+      - run: |
+          cat >/tmp/range_server.py <<'PY'
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          import os,re
+          class Handler(SimpleHTTPRequestHandler):
+            def send_head(self):
+              req=self.headers.get('Range')
+              path=self.translate_path(self.path)
+              if not req or not os.path.isfile(path): return super().send_head()
+              n=os.path.getsize(path); m=re.fullmatch(r'bytes=(\d+)-(\d*)',req)
+              if not m: return super().send_head()
+              a=int(m[1]); b=min(n-1,int(m[2]) if m[2] else n-1)
+              if a>b: self.send_error(416);return
+              f=open(path,'rb');f.seek(a)
+              self.send_response(206);self.send_header('Content-Type',self.guess_type(path));self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {a}-{b}/{n}');self.send_header('Content-Length',str(b-a+1));self.end_headers()
+              self._left=b-a+1;return f
+            def copyfile(self,src,dst):
+              left=getattr(self,'_left',None)
+              if left is None:return super().copyfile(src,dst)
+              while left:
+                d=src.read(min(left,65536))
+                if not d:break
+                dst.write(d);left-=len(d)
+          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+          PY
+          python /tmp/range_server.py >/tmp/server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import os,json
           mode=os.environ['MODE']
-          base='https://alphaenglishlab.github.io/website/common-test/q1a/'
+          base='http://127.0.0.1:8765/common-test/q1a/'
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
             print('Chrome',b.version,mode,flush=True)
@@ -95,7 +126,13 @@ jobs:
                 if not d:
                   assert result['selected']==([str(k) for k in [2,4,1,3]] if cont else [str(key)])
                   if mode=='cached':assert float(result['rate'])==result['actual']==float(chosen)
-                  if float(result['rate'])!=result['actual']:print('RATE_MISMATCH',width,q,flush=True)
+                  assert float(result['rate'])==result['actual']==(float(chosen) if mode=='cached' else 1)
+                assert float(result['rate'])==result['actual']==(float(chosen) if mode=='cached' else 1)
+                # Returned review can replay, stop and change rate without changing grade.
+                before=page.locator('#score').inner_text()
+                page.locator('#play').click();page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('#play').click();page.wait_for_function("document.querySelector('#audio').paused")
+                assert page.locator('#score').inner_text()==before
                 c.close()
             b.close()
           PY
