@@ -1,0 +1,99 @@
+name: QA Part4 second history resume label
+on:
+  push:
+    branches: [qa/p4second-resume-label-20270101]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360,1348]
+        mode: [fresh,cached]
+        version: [baseline,candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'candidate' && '17cadebb0981747606aa585e9880d1fef2669537' || 'e8c113f5c459141d325b2ad9a55c2f2788784f67' }}
+          path: website
+          persist-credentials: false
+          sparse-checkout: |
+            /toeic/part4/
+            /toeic/practice/
+            /assets/
+            /material-navigation.css
+          sparse-checkout-cone-mode: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} MODE=${{ matrix.mode }} VERSION=${{ matrix.version }} python - <<'PY'
+          import asyncio, os, pathlib, re, urllib.request, urllib.parse, subprocess
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']);mode=os.environ['MODE'];version=os.environ['VERSION']
+          baseline='https://alphaenglishlab.github.io/website/'
+          base='http://127.0.0.1:8000/website/'
+          path='toeic/part4/second/'
+          assets={path+'index.html','toeic/practice/index.html'}
+          for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path('website/'+path+'index.html').read_text()):
+              if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
+          for v in sorted(assets):
+              v=v.split('?')[0]
+              if version=='candidate' and v in [path+'index.html',path+'stage.js']:continue
+              expected=pathlib.Path('website/'+v).read_bytes()
+              data=urllib.request.urlopen(baseline+v,timeout=45).read()
+              assert expected==data,v
+          print('EXACT unchanged assets',assets,flush=True)
+          proc=subprocess.Popen(['python','-m','http.server','8000','--bind','127.0.0.1'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=['--autoplay-policy=no-user-gesture-required',('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache')])
+                  opt={'viewport':{'width':width,'height':900}} if width==1348 else {**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}}
+                  c=await b.new_context(**opt);page=await c.new_page();page.set_default_timeout(25000);errs=[]
+                  page.on('pageerror',lambda e:errs.append(str(e)))
+                  await page.add_init_script("window._persisted=undefined;window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                  async def state():
+                      return await page.evaluate("""()=>{const a=document.querySelector('#audio'),s=document.querySelector('#broadcast');return {t:a.currentTime,paused:a.paused,rate:a.playbackRate,error:a.error?.code,start:s.textContent,disabled:s.disabled,grade:document.querySelector('form button').disabled,answers:[...document.querySelectorAll('input:checked')].map(x=>x.value),status:document.querySelector('#player-state').textContent,persisted:window._persisted,score:document.querySelector('form [role=status]').textContent,review:document.querySelector('#review').hidden,scroll:document.documentElement.scrollWidth,w:document.documentElement.clientWidth}}""")
+                  async def current():
+                      await page.wait_for_function("typeof window._persisted==='boolean' && !document.querySelector('#broadcast').disabled")
+                      return await state()
+                  async def play():
+                      await page.locator('#broadcast').click()
+                      await page.wait_for_function("!document.querySelector('#audio').paused&&document.querySelector('#audio').currentTime>.3")
+                  async def back():
+                      await page.locator('nav a').click()
+                      await page.go_back(wait_until='commit')
+                  try:
+                      await page.goto(base+path)
+                      a=await current();assert a['t']==0 and a['start']=='放送を始める' and a['paused'] and a['grade'] and a['answers']==[] and a['scroll']<=a['w'],a
+                      # Zero-cursor back must never offer a resume.
+                      await back();a=await current();assert a['persisted']==(mode=='cached') and a['t']==0 and a['start']=='放送を始める' and a['grade'],a
+                      await play();await page.locator('input[name=q89][value="2"]').check();pre=await state()
+                      assert pre['t']>.3 and not pre['paused'] and pre['grade'],pre
+                      await back();a=await current();print('INTERRUPTED BACK',b.version,width,mode,version,a,flush=True)
+                      assert a['persisted']==(mode=='cached') and a['paused'] and a['grade'] and a['review'],a
+                      if mode=='cached':
+                          assert a['t']>=pre['t'] and a['answers']==['2'],(pre,a)
+                          assert a['start']==('放送を再開する' if version=='candidate' else '放送を始める'),a
+                      else:
+                          assert a['t']==0 and a['start']=='放送を始める',a
+                      post=await state();await play();assert (await state())['t']>=post['t']
+                      for i,k in enumerate([2,3,1]):await page.locator('fieldset').nth(i).locator('input[value="'+str(k)+'"]').check()
+                      await page.evaluate("()=>{const a=document.querySelector('#audio');a.currentTime=a.duration-.15}")
+                      await page.wait_for_function("!document.querySelector('form button').disabled")
+                      await page.locator('form button').click();a=await state();assert '3 / 3' in a['score'] and not a['review'] and a['paused'],a
+                      if not await page.locator('.listening-controls').evaluate('(e)=>e.open'):await page.locator('.listening-controls summary').click()
+                      await page.locator('.lc-rate').select_option('1.15');await page.wait_for_function("document.querySelector('#audio').playbackRate===1.15")
+                      await play();await page.locator('#broadcast').click();await page.wait_for_function("document.querySelector('#audio').paused")
+                      a=await state();assert '3 / 3' in a['score'] and a['start']=='聞き直す' and a['rate']==1.15,a
+                      await back();await page.wait_for_function("typeof window._persisted==='boolean' && !document.querySelector('#review').hidden")
+                      a=await state();assert a['persisted']==(mode=='cached') and a['paused'] and a['start']=='聞き直す' and '3 / 3' in a['score'] and not a['grade'],a
+                      await page.locator('input[name=q89][value="1"]').check();a=await state();assert a['score']=='' and a['review'],a
+                      await page.locator('form button').click();a=await state();assert '2 / 3' in a['score'],a
+                      assert not errs,errs
+                      print('PASS',width,mode,version,a,flush=True)
+                  finally:await c.close();await b.close()
+          try:asyncio.run(go())
+          finally:proc.terminate();proc.wait()
+          PY
