@@ -1,4 +1,4 @@
-name: Eiken 2 3 4 practice rate history audit
+name: Eiken 2 3 4 exact marker candidate regression
 on:
   push:
     branches: [dot/qa-eiken-g234-rate-history-20261231]
@@ -15,7 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e0fa54f6a7329ac643ae9395360eab5f6e7f565d
+          ref: ffa4f1bfef303e5310c042beb2a7bddade71e54b
+          fetch-depth: 12
           persist-credentials: false
           sparse-checkout: |
             eiken-practice
@@ -26,6 +27,11 @@ jobs:
           import pathlib,subprocess,hashlib,urllib.request,urllib.parse,re,os
           group=os.environ['GROUP']
           paths=['eiken-practice/'+group+'/'+p for p in (['index.html','q02.html','q03.html','q04.html'] if group.startswith('grade2') else ['index.html'])]
+          old='e0fa54f6a7329ac643ae9395360eab5f6e7f565d'
+          full=['eiken-practice/'+g+'/'+p for g in ['grade2/part1','grade2/part2','grade3/part3','grade4/part3'] for p in (['index.html','q02.html','q03.html','q04.html'] if g.startswith('grade2') else ['index.html'])]
+          assert sorted(subprocess.check_output(['git','diff','--name-only',old,'HEAD'],text=True).splitlines())==sorted(full)
+          for path in full:
+            prior=subprocess.check_output(['git','show',old+':'+path]);assert pathlib.Path(path).read_bytes()==prior.replace(b'data-listening-controls="exam"',b'data-listening-controls="exam" data-listening-rate-sync="true"',1)
           refs=set(paths)
           for path in paths:
             content=pathlib.Path(path).read_text()
@@ -33,16 +39,42 @@ jobs:
           for v in sorted(refs):
             data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
             got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            expect=subprocess.check_output(['git','rev-parse',old+':'+v.split('?')[0]],text=True).strip()
             assert got==expect,(v,got,expect)
-          print('Exact live blobs',group,len(refs),flush=True)
+          print('Exact 10 marker changes and old live blobs',group,len(refs),flush=True)
           PY
+      - run: |
+          cat >/tmp/range_server.py <<'PY'
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          import os,re
+          class Handler(SimpleHTTPRequestHandler):
+            def send_head(self):
+              req=self.headers.get('Range')
+              path=self.translate_path(self.path)
+              if not req or not os.path.isfile(path): return super().send_head()
+              n=os.path.getsize(path); m=re.fullmatch(r'bytes=(\d+)-(\d*)',req)
+              if not m: return super().send_head()
+              a=int(m[1]); b=min(n-1,int(m[2]) if m[2] else n-1)
+              if a>b: self.send_error(416);return
+              f=open(path,'rb');f.seek(a)
+              self.send_response(206);self.send_header('Content-Type',self.guess_type(path));self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {a}-{b}/{n}');self.send_header('Content-Length',str(b-a+1));self.end_headers()
+              self._left=b-a+1;return f
+            def copyfile(self,src,dst):
+              left=getattr(self,'_left',None)
+              if left is None:return super().copyfile(src,dst)
+              while left:
+                d=src.read(min(left,65536))
+                if not d:break
+                dst.write(d);left-=len(d)
+          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
+          PY
+          python /tmp/range_server.py >/tmp/server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} GROUP=${{ matrix.group }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import os,json
           mode=os.environ['MODE'];group=os.environ['GROUP']
-          base='https://alphaenglishlab.github.io/website/eiken-practice/'+group+'/'
+          base='http://127.0.0.1:8765/eiken-practice/'+group+'/'
           cases=['index.html','q02.html','q03.html','q04.html'] if group.startswith('grade2') else ['index.html']
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
@@ -78,7 +110,11 @@ jobs:
                 assert result['score']=='正解です。' and result['selected']==key
                 if mode=='fresh':assert result['nav']=='back_forward'
                 else:assert float(result['rate'])==result['actual']==float(chosen)
-                if float(result['rate'])!=result['actual']:print('RATE_MISMATCH',group,width,q,flush=True)
+                assert float(result['rate'])==result['actual']==(float(chosen) if mode=='cached' else 1)
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-review').click();page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('.lc-review').click();page.wait_for_function("document.querySelector('#audio').paused")
+                assert page.locator('#result').inner_text()=='正解です。'
                 c.close()
             b.close()
           PY
