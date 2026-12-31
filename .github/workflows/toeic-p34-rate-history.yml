@@ -1,4 +1,4 @@
-name: TOEIC P34 marker-only mobile history regression
+name: TOEIC P34 live mobile history rate regression
 on:
   push:
     branches: [dot/qa-toeic-p34-rate-history-20261231]
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 0c6264d9a64a32033e6c673f7a3187266a584f01
+          ref: aff3a3eb1b8eefb0b508a61045db7136dc8ecc9a
           fetch-depth: 5
           persist-credentials: false
           sparse-checkout: |
@@ -34,45 +34,26 @@ jobs:
           for path in paths:
             content=pathlib.Path(path).read_text()
             refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',content) if v.split('?')[0].endswith(('.js','.css','.wav')))
-          for v in sorted(refs):
+          import time
+          def match(v):
             data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
             got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
-            expect=subprocess.check_output(['git','rev-parse',old+':'+v.split('?')[0]],text=True).strip()
-            assert got==expect,(v,got,expect)
-          print('Exact 3 marker changes and old live blobs',len(refs),flush=True)
+            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            return got==expect
+          for attempt in range(20):
+            try:
+              if all(match(v) for v in sorted(refs)):break
+            except Exception as e:print('retry',str(e),flush=True)
+            time.sleep(15)
+          else:raise RuntimeError('deployment asset mismatch')
+          print('Exact 3 marker changes and merged live blobs',len(refs),flush=True)
           PY
-      - run: |
-          cat >/tmp/range_server.py <<'PY'
-          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-          import os,re
-          class Handler(SimpleHTTPRequestHandler):
-            def send_head(self):
-              req=self.headers.get('Range')
-              path=self.translate_path(self.path)
-              if not req or not os.path.isfile(path): return super().send_head()
-              n=os.path.getsize(path); m=re.fullmatch(r'bytes=(\d+)-(\d*)',req)
-              if not m: return super().send_head()
-              a=int(m[1]); b=min(n-1,int(m[2]) if m[2] else n-1)
-              if a>b: self.send_error(416);return
-              f=open(path,'rb');f.seek(a)
-              self.send_response(206);self.send_header('Content-Type',self.guess_type(path));self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {a}-{b}/{n}');self.send_header('Content-Length',str(b-a+1));self.end_headers()
-              self._left=b-a+1;return f
-            def copyfile(self,src,dst):
-              left=getattr(self,'_left',None)
-              if left is None:return super().copyfile(src,dst)
-              while left:
-                d=src.read(min(left,65536))
-                if not d:break
-                dst.write(d);left-=len(d)
-          ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
-          PY
-          python /tmp/range_server.py >/tmp/server.log 2>&1 &
       - run: |
           MODE=${{ matrix.mode }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import os,json
           mode=os.environ['MODE']
-          base='http://127.0.0.1:8765/toeic/'
+          base='https://alphaenglishlab.github.io/website/toeic/'
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
             print('Chrome',b.version,mode,flush=True)
