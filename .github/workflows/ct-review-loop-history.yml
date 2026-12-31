@@ -1,4 +1,4 @@
-name: Common Test Q1A actual release candidate regression
+name: Common Test Q1A live published regression
 on:
   push:
     branches: [dot/qa-ct-review-loop-history-20261231]
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cc85da2dc872b53ed42d4399f6303e497a2735b6
+          ref: 0b55221c97ffd400acaeb5280d19537eaec007ec
           fetch-depth: 10
           persist-credentials: false
           sparse-checkout: |
@@ -33,11 +33,20 @@ jobs:
           for path in paths:
             refs.update(urllib.parse.urljoin(str(path),v) for v in re.findall(r'(?:src|href)="([^"]+)"',path.read_text()) if v.split('?')[0].endswith(('.js','.css','.wav')))
           refs.update('common-test/q1a/dict-'+str(i)+'.wav' for i in range(1,5))
-          for v in sorted(refs):
+          import time
+          def matches(v):
             data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
-            local=subprocess.check_output(['git','show','0d998ddd32170d6c87475a8e546458bc9cf11b18:'+v.split('?')[0]])
-            assert data==local,(v,len(data),len(local))
-          print('Verified exact served assets',len(refs),flush=True)
+            local=pathlib.Path(v.split('?')[0]).read_bytes()
+            return data==local
+          for attempt in range(20):
+            try:
+              bad=[v for v in sorted(refs) if not matches(v)]
+              if not bad:break
+              print('Deployment not yet matching verified main',bad,flush=True)
+            except Exception as e:print('Deployment check retry',str(e),flush=True)
+            time.sleep(15)
+          else:raise RuntimeError('deployment asset mismatch')
+          print('Verified exact live published assets',len(refs),flush=True)
           variant=os.environ['VARIANT']; mode=os.environ['MODE']
           control=root/'listening-controls.js'
           source=subprocess.check_output(['git','show','0d998ddd32170d6c87475a8e546458bc9cf11b18:'+str(control)],text=True)
@@ -50,33 +59,7 @@ jobs:
             prior=subprocess.check_output(['git','show','0d998ddd32170d6c87475a8e546458bc9cf11b18:'+str(path)],text=True)
             assert path.read_text()==re.sub(r'listening-controls\.js\?v=[^\"]+','listening-controls.js?v=loop-history-20261231',prior,count=1),str(path)
           # Real patched repository assets, no runtime transformation.
-          class Quiet(http.server.SimpleHTTPRequestHandler):
-            def log_message(self,*args):pass
-            def send_head(self):
-              if not self.headers.get('Range') or not self.path.split('?')[0].endswith('.wav'):return super().send_head()
-              p=pathlib.Path(self.translate_path(self.path))
-              if not p.is_file():return super().send_head()
-              size=p.stat().st_size
-              match=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers['Range'])
-              if not match:return super().send_head()
-              start=int(match[1]);end=min(int(match[2]) if match[2] else size-1,size-1)
-              if start>end or start>=size:self.send_error(416);return None
-              self.send_response(206);self.send_header('Content-Type','audio/wav');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Range',f'bytes {start}-{end}/{size}');self.send_header('Content-Length',str(end-start+1));self.end_headers()
-              f=p.open('rb');f.seek(start);self._remaining=end-start+1
-              return f
-            def copyfile(self,source,outputfile):
-              remain=getattr(self,'_remaining',None)
-              if remain is None:return super().copyfile(source,outputfile)
-              try:
-                while remain>0:
-                  data=source.read(min(65536,remain))
-                  if not data:break
-                  outputfile.write(data);remain-=len(data)
-              except (BrokenPipeError,ConnectionResetError):pass
-              finally:self._remaining=None
-          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Quiet)
-          threading.Thread(target=server.serve_forever,daemon=True).start()
-          base=f'http://127.0.0.1:{server.server_port}/common-test/q1a/'
+          base='https://alphaenglishlab.github.io/website/common-test/q1a/'
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
             print('Chrome',b.version,variant,mode,flush=True)
@@ -138,5 +121,4 @@ jobs:
                 assert page.locator('#score').inner_text()==score
                 c.close()
             b.close()
-          server.shutdown()
           PY
