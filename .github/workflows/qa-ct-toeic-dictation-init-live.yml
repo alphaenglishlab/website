@@ -1,0 +1,111 @@
+name: Live dictation initialization regression
+on:
+  push:
+    branches: [qa/ct-toeic-dictation-init-live-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ['ct1','ct2','ct3','ct4','t07','t08','t09','t10','t11','t12']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '299aecae669aa907287f24d1edf46214b261d143'
+          fetch-depth: 1
+      - run: pip install playwright==1.62.0
+      - run: |
+          ITEM=${{ matrix.item }} python - <<'PY'
+          import asyncio,os,pathlib,re,subprocess,urllib.request,urllib.parse,time
+          from playwright.async_api import async_playwright
+          live='https://alphaenglishlab.github.io/website/'
+          item=os.environ['ITEM'];ct=item.startswith('ct')
+          path='common-test/q1a/dictation.html' if ct else 'toeic/dictation/part2/no'+item[1:]+'.html'
+          script='common-test/q1a/dict.js' if ct else 'toeic/dictation/part2/dictation.js'
+          url=live+path+('?q='+item[2:] if ct else '')
+          play='#play' if ct else '#play-body'
+          grade='#grade' if ct else 'form button[type=submit]'
+          audio='#audio' if ct else 'audio'
+          score='#score' if ct else 'form .result'
+          expected='正答率：100%' if ct else '2 / 2 正解'
+          def merged(p):return pathlib.Path(p).read_bytes()
+          assets={path}
+          for v in re.findall(r'(?:src|href)="([^"]+)"',merged(path).decode()):
+              if v.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,v))
+          if ct:assets.add('common-test/q1a/dict-'+item[2:]+'.wav')
+          for v in assets:
+              for attempt in range(12):
+                  try:
+                      actual=urllib.request.urlopen(live+v,timeout=30).read()
+                      if actual==merged(v.split('?')[0]): break
+                  except Exception as e:print('WAIT',v,type(e).__name__,flush=True)
+                  time.sleep(5)
+              else:raise AssertionError('Pages did not converge: '+v)
+          print('EXACT MERGED LIVE',len(assets),path,flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  for mode in ['fresh','cached']:
+                      b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+                      print('Chrome',b.version,mode,flush=True)
+                      for width in [320,360]:
+                          for variant in ['held','ordinary']:
+                              c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                              page=await c.new_page();page.set_default_timeout(20000)
+                              await page.add_init_script("""window._earlySubmit=0;window._early=true;document.addEventListener('submit',e=>{if(window._early){window._earlySubmit++;e.preventDefault();}},true);window.addEventListener('pageshow',e=>window._persisted=e.persisted);""")
+                              hold=asyncio.Event(); requested=asyncio.Event()
+                              state={'delay':variant=='held'}
+                              async def js(route):
+                                  response=await route.fetch();code=await response.body()
+                                  assert code==merged(script)
+                                  if state['delay']:
+                                      requested.set();await hold.wait()
+                                  await route.fulfill(response=response,body=code)
+                              if variant=='held':await page.route(re.compile(re.escape(live+script)+r'(?:\?.*)?$'),js)
+                              await page.goto(url,wait_until='commit')
+                              start=page.locator(play);submit=page.locator(grade);media=page.locator(audio)
+                              if variant=='held':
+                                  await asyncio.wait_for(requested.wait(),30);await start.wait_for(state='visible')
+                                  before=await page.locator(score).inner_text()
+                                  pre=await page.evaluate("""([p,g,a,ct])=>({play:document.querySelector(p).disabled,grade:document.querySelector(g).disabled,inputs:ct?[]:[...document.querySelectorAll('input[type=text]')].map(x=>x.disabled),ready:document.readyState,paused:document.querySelector(a).paused})""",[play,grade,audio,ct])
+                                  assert pre['play'] and pre['grade'] and all(pre['inputs']),pre
+                                  box=await start.bounding_box();await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                                  await submit.scroll_into_view_if_needed();box=await submit.bounding_box();await page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+                                  await page.wait_for_timeout(200)
+                                  assert await media.evaluate('(a)=>a.paused && a.currentTime==0')
+                                  assert await page.locator(score).inner_text()==before
+                                  assert await page.evaluate('window._earlySubmit')==0
+                                  print('EARLY BLOCKED',item,width,mode,pre,flush=True)
+                                  hold.set()
+                              await page.wait_for_load_state('domcontentloaded')
+                              await page.evaluate('window._early=false')
+                              state['delay']=False
+                              assert await start.is_enabled() and await submit.is_enabled()
+                              assert await media.evaluate('(a)=>a.paused')
+                              await start.click()
+                              await page.wait_for_function("(a)=>!document.querySelector(a).paused && document.querySelector(a).duration>0",arg=audio,timeout=45000)
+                              await submit.click()
+                              assert await page.locator(score).inner_text()==('正答率：0%（未入力）' if ct else '0 / 2 正解')
+                              answers=await page.evaluate("(n)=>ITEMS.find(q=>q.n===n).blanks",int(item[2:])) if ct else await page.evaluate('keys')
+                              fields=page.locator('#inputs input' if ct else 'form input[type=text]')
+                              assert await fields.count()==len(answers)
+                              for i,v in enumerate(answers):
+                                  assert await fields.nth(i).is_enabled()
+                                  await fields.nth(i).fill(v)
+                              await submit.click()
+                              assert await page.locator(score).inner_text()==expected
+                              assert await page.locator('#review').evaluate('(e)=>!e.hidden')
+                              await page.locator('main nav a').first.click()
+                              await page.go_back(wait_until='commit')
+                              await page.wait_for_function("typeof window._persisted==='boolean'")
+                              await page.wait_for_function("([s,v])=>document.querySelector(s).textContent===v",arg=[score,expected])
+                              assert await page.evaluate('window._persisted')==(mode=='cached')
+                              assert await media.evaluate('(a)=>a.paused && !a.loop')
+                              assert await start.is_enabled() and await submit.is_enabled()
+                              print('PASS LIVE',variant,mode,item,width,flush=True)
+                              await c.close()
+                      await b.close()
+          asyncio.run(go())
+          PY
