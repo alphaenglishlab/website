@@ -97,7 +97,7 @@ jobs:
                       page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
                       page.wait_for_function("document.querySelector('#audio').currentTime<2 && !document.querySelector('#audio').paused")
                       page.locator('nav a').last.click()
-                      page.go_back(wait_until='domcontentloaded')
+                      page.go_back(wait_until='commit')
                       page.wait_for_function("typeof window._persisted==='boolean'")
                       assert page.evaluate("window._persisted")== (mode=='cached'), (path,mode,page.evaluate("window._persisted"))
                       page.wait_for_timeout(250)
@@ -107,10 +107,14 @@ jobs:
                       assert page.locator('form .result:visible').count()==3
                       opened=page.locator('#review').evaluate('(e)=>e.open')
                       assert opened==(variant=='candidate' or mode=='cached'),(path,variant,mode,opened)
+                      if opened:page.locator('#review summary').click()
+                      page.wait_for_timeout(250)
+                      page.locator('nav a').last.click();page.go_back(wait_until='commit');page.wait_for_timeout(250)
+                      assert page.locator('#review').is_visible() and not page.locator('#review').evaluate('(e)=>e.open')
                       page.locator('fieldset').first.locator('input:not(:checked)').first.check()
                       assert page.locator('#review').is_hidden()
                       assert page.locator('form .result:visible').count()==0
-                      page.locator('nav a').last.click();page.go_back(wait_until='domcontentloaded');page.wait_for_timeout(250)
+                      page.locator('nav a').last.click();page.go_back(wait_until='commit');page.wait_for_timeout(250)
                       assert page.locator('#review').is_hidden() and page.locator('form .result:visible').count()==0
                       print('PASS',variant,mode,width,path,'open restored=',opened,flush=True)
                       c.close()
