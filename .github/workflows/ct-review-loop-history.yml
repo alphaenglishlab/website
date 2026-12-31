@@ -60,7 +60,7 @@ jobs:
                 page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
                 page.goto(base+q)
                 d=q.startswith('dictation');cont=q=='continuous.html'
-                assert page.locator('.lc-loop').is_hidden()!=d,(q,'initial loop')
+                assert page.locator('.lc-loop').evaluate('(e)=>e.hidden')== (not d),(q,'initial loop')
                 page.locator('#play').click()
                 page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
                 if not d:
