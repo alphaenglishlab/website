@@ -1,0 +1,83 @@
+name: TOEIC P2 dictation review history
+on:
+  push:
+    branches: [dot/qa-toeic-dictation-review-history-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+        width: [320, 360]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d213c1d405067a8a54ca601bbc350412f2c993f1
+          fetch-depth: 20
+          persist-credentials: false
+          sparse-checkout: |
+            toeic/dictation/part2
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import pathlib,subprocess,hashlib,urllib.request,urllib.parse,re
+          paths=['toeic/dictation/part2/no%02d.html'%n for n in range(7,13)]
+          refs=set(paths)
+          for path in paths:
+            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(path).read_text()) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          for v in sorted(refs):
+            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            assert got==expect,v
+          print('Exact live refs',len(refs),flush=True)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} WIDTH=${{ matrix.width }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import json,os
+          mode=os.environ['MODE'];width=int(os.environ['WIDTH']);base='https://alphaenglishlab.github.io/website/toeic/dictation/part2/'
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=['--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'])
+            print('Chrome',b.version,mode,width,flush=True)
+            for n in range(7,13):
+              c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+              page=c.new_page();page.set_default_timeout(20000)
+              page.add_init_script("window.addEventListener('pageshow',e=>{window._persisted=e.persisted;window._pageShowCount=(window._pageShowCount||0)+1})")
+              page.goto(base+'no%02d.html'%n)
+              def state():
+                return page.evaluate("""()=>({open:review.open,hidden:review.hidden,score:result.textContent,inputs:values(),persisted:window._persisted,nav:performance.getEntriesByType('navigation')[0]?.type,overflow:document.documentElement.scrollWidth>innerWidth})""")
+              def back():
+                count=page.evaluate('window._pageShowCount')
+                page.locator('.question-picker a').first.click()
+                page.wait_for_url(lambda u:u!=base+'no%02d.html'%n)
+                page.go_back(wait_until='commit')
+                page.wait_for_function('([mode,count])=>window._persisted===(mode==="cached") && (mode==="fresh" || window._pageShowCount>count)',arg=[mode,count])
+                page.wait_for_timeout(300)
+                s=state();assert s['persisted']==(mode=='cached') and not s['overflow'],s
+                if mode=='fresh':assert s['nav']=='back_forward',s
+                return s
+              answers=page.evaluate('keys')
+              assert state()['hidden'] and not state()['open']
+              for i,v in enumerate(answers):page.locator('input[type=text]').nth(i).fill(v)
+              page.locator('button[type=submit]').click()
+              score=str(len(answers))+' / '+str(len(answers))+' 正解'
+              assert state()['score']==score and not state()['hidden']
+              page.locator('#review summary').click()
+              assert state()['open']
+              opened=back();assert opened['score']==score and not opened['hidden'] and opened['inputs']==answers
+              if not opened['open']:page.locator('#review summary').click()
+              page.locator('#review summary').click()
+              closed=back();assert not closed['open'] and closed['score']==score and not closed['hidden']
+              page.locator('#review summary').click()
+              page.locator('input[type=text]').first.fill('incorrect')
+              changed=state()
+              edited=back();assert edited['hidden'] and not edited['open'] and edited['score']=='' and edited['inputs'][0]=='incorrect'
+              print(mode,width,n,json.dumps({'openBack':opened,'closedBack':closed,'changed':changed,'editedBack':edited},ensure_ascii=False),flush=True)
+              c.close()
+            b.close()
+          PY
