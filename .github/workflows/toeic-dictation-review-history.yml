@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1fdb692460ec467a6f9fe635eb4c9c76d2847e63
+          ref: f687aeb6eadab936363b6f987f82e29523910166
           fetch-depth: 20
           persist-credentials: false
           sparse-checkout: |
@@ -37,14 +37,24 @@ jobs:
           for v in refs:
             path=v.split('?')[0]
             if path not in expected: assert subprocess.check_output(['git','rev-parse',old+':'+path])==subprocess.check_output(['git','rev-parse','HEAD:'+path])
-          print('Exact seven allowed paths and unchanged media refs',len(refs),flush=True)
+          import time
+          def match(v):
+            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            return got==subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+          for attempt in range(20):
+            try:
+              if all(match(v) for v in sorted(refs)):break
+            except Exception as e:print('retry',str(e),flush=True)
+            time.sleep(15)
+          else:raise RuntimeError('deployment asset mismatch')
+          print('Exact seven allowed paths and live refs',len(refs),flush=True)
           PY
       - run: |
-          python -m http.server 8765 >/tmp/review-server.log 2>&1 &
           MODE=${{ matrix.mode }} WIDTH=${{ matrix.width }} python - <<'PY'
           from playwright.sync_api import sync_playwright
           import json,os
-          mode=os.environ['MODE'];width=int(os.environ['WIDTH']);base='http://127.0.0.1:8765/toeic/dictation/part2/'
+          mode=os.environ['MODE'];width=int(os.environ['WIDTH']);base='https://alphaenglishlab.github.io/website/toeic/dictation/part2/'
           with sync_playwright() as p:
             b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=['--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'])
             print('Chrome',b.version,mode,width,flush=True)
