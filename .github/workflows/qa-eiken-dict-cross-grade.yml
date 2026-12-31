@@ -68,7 +68,9 @@ jobs:
                   await page.locator('#loop-playback').click()
                   await page.locator('#play').click()
                   await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime>.2")
-                  await page.locator('#level').select_option('2')
+                  await page.locator('nav a[href="./"]').click()
+                  await page.locator('a[href="practice.html?grade=2"]').click()
+                  await page.wait_for_function("!document.querySelector('#grade').disabled")
                   a=await state();assert a['level']=='2' and a['item']=='2-p1-02' and a['paused'] and not a['loop'],a
                   print('SWITCH DURING LOOP',a,flush=True)
                   await page.locator('#question-picker button[value="2-p2-03"]').click()
@@ -87,10 +89,15 @@ jobs:
                   coherent=a['level'] in expected and a['options']==expected[a['level']] and a['item'] in a['options'] and [v for v,on in a['picker'] if on=='true']==[a['item']] and a['src'] and a['item'] in a['src']
                   print('BACK COHERENCE',coherent,flush=True)
                   # Verify record can always be retrieved by explicit point selection, independent of browser-selected restored grade.
-                  await page.locator('#level').select_option('2')
-                  await page.locator('#question-picker button[value="2-p2-03"]').click()
+                  if (await state())['item']!='2-p2-03':await page.locator('#question-picker button[value="2-p2-03"]').click()
                   a=await state();assert not a['resultHidden'] and '100%' in a['score'] and '採点済み：1回' in a['record'],a
-                  await page.locator('#level').select_option('3')
+                  await page.go_back(wait_until='commit')
+                  assert page.url==base+'dictation/'
+                  await page.go_back(wait_until='commit')
+                  await page.wait_for_function("typeof window._persisted==='boolean'")
+                  a=await state();assert a['paused'] and not a['loop'],a
+                  print('GRADE3 ACTUAL BACK STOPPED',a,flush=True)
+                  if a['item']!='3-01':await page.locator('#question-picker button[value="3-01"]').click()
                   a=await state();assert a['item']=='3-01' and not a['resultHidden'] and '100%' in a['score'] and '採点済み：2回' in a['record'],a
                   print('RETRIEVED BOTH GRADE RECORDS',a,'errors',errs,flush=True)
                   assert not errs,errs
