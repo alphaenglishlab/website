@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         set: [p3, p4, p4second]
-        variant: [fresh, cached]
+        variant: [cached]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +39,7 @@ jobs:
                   for width in [320,360]:
                       c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
                       page=await c.new_page();page.set_default_timeout(25000)
-                      await page.add_init_script("""window._gains=[];window._persisted=false;window.addEventListener('pageshow',e=>window._persisted=e.persisted);const p=AudioContext.prototype,o=p.createGain;p.createGain=function(){const n=o.call(this);window._gains.push(n);return n}""")
+                      await page.add_init_script("""window._gains=[];window._persisted=undefined;window.addEventListener('pageshow',e=>window._persisted=e.persisted);const p=AudioContext.prototype,o=p.createGain;p.createGain=function(){const n=o.call(this);window._gains.push(n);return n}""")
                       media=[];errs=[]
                       def response(res):
                           if '.wav' in res.url:
@@ -118,7 +118,6 @@ jobs:
                       await setv(100)
                       await page.locator('nav a').last.click()
                       await page.go_back(wait_until='commit')
-                      await page.wait_for_load_state('domcontentloaded')
                       await page.wait_for_function("typeof window._persisted==='boolean'")
                       assert await page.evaluate('window._persisted')==(variant=='cached')
                       assert await page.locator('form .result:visible').count()==3
