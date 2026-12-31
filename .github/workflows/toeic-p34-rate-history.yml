@@ -1,0 +1,88 @@
+name: TOEIC Part3 and Part4 real mobile history rate audit
+on:
+  push:
+    branches: [dot/qa-toeic-p34-rate-history-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f289167cd9ed7f274589b29414f8a8775b2f0de
+          persist-credentials: false
+          sparse-checkout: |
+            toeic
+            assets
+            material-navigation.css
+      - run: pip install playwright==1.62.0
+      - run: |
+          python - <<'PY'
+          import pathlib, subprocess, hashlib, urllib.request, urllib.parse, re
+          paths=['toeic/'+p for p in ['part3/index.html','part4/index.html','part4/second/index.html','practice/index.html']]
+          refs=set(paths)
+          for path in paths:
+            content=pathlib.Path(path).read_text()
+            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',content) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          for v in sorted(refs):
+            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            assert got==expect,(v,got,expect)
+          print('Exact live blobs',len(refs),flush=True)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          mode=os.environ['MODE']
+          base='https://alphaenglishlab.github.io/website/toeic/'
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,flush=True)
+            for width in [320,360]:
+              for i,q in enumerate(['part3/','part4/','part4/second/']):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page();page.set_default_timeout(16000)
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto(base+q)
+                second=q=='part4/second/'
+                start='#broadcast' if second else '#start'
+                page.locator(start).click()
+                page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
+                assert page.locator('form button').is_disabled()
+                keys=['2','3','1'] if second else page.locator('fieldset').evaluate_all("els=>els.map(e=>e.dataset.key)")
+                for g,key in enumerate(keys):
+                  page.locator('fieldset').nth(g).locator('input[value="'+key+'"]').check()
+                page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                page.wait_for_function("!document.querySelector('form button').disabled")
+                page.locator('form button').click()
+                page.locator('#review').wait_for(state='visible')
+                assert page.locator('form .result').count()==3 and all(x=='正解です。' for x in page.locator('form .result').all_inner_texts())
+                assert page.locator(start).is_enabled()
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                chosen='0.85' if (i+width//40)%2 else '1.15'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function('v=>document.querySelector("#audio").playbackRate===Number(v)',arg=chosen)
+                page.locator(start).click();page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator(start).click();page.wait_for_function("document.querySelector('#audio').paused")
+                before=page.locator('form [role=status]').inner_text()
+                page.locator('nav a').filter(has_text='練習問題').first.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate')")
+                page.wait_for_timeout(500)
+                result=page.evaluate("""()=>({persisted:window._persisted,nav:performance.getEntriesByType('navigation')[0]?.type,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,score:document.querySelector('form [role=status]').textContent,review:!document.querySelector('#review').hidden,selected:[...document.querySelectorAll('form input:checked')].map(e=>e.value),overflow:document.documentElement.scrollWidth>innerWidth})""")
+                print(mode,width,q,chosen,json.dumps(result,ensure_ascii=False),flush=True)
+                assert result['persisted']==(mode=='cached') and result['paused'] and result['review'] and not result['overflow']
+                assert result['score']==before and result['selected']==keys
+                if mode=='fresh':assert result['nav']=='back_forward'
+                else:assert float(result['rate'])==result['actual']==float(chosen)
+                if float(result['rate'])!=result['actual']:print('RATE_MISMATCH',width,q,flush=True)
+                c.close()
+            b.close()
+          PY
