@@ -1,0 +1,99 @@
+name: Eiken 2 3 4 review loop
+on:
+  push:
+    branches: [dot/qa-eiken-g234-loop-20261231]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fresh, cached]
+        group: [grade2/part1, grade2/part2, grade3/part3, grade4/part3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f687aeb6eadab936363b6f987f82e29523910166
+          fetch-depth: 14
+          persist-credentials: false
+          sparse-checkout: |
+            eiken-practice
+            assets
+      - run: pip install playwright==1.62.0
+      - run: |
+          GROUP=${{ matrix.group }} python - <<'PY'
+          import pathlib,subprocess,hashlib,urllib.request,urllib.parse,re,os
+          group=os.environ['GROUP']
+          paths=['eiken-practice/'+group+'/'+p for p in (['index.html','q02.html','q03.html','q04.html'] if group.startswith('grade2') else ['index.html'])]
+          refs=set(paths)
+          for path in paths:
+            content=pathlib.Path(path).read_text()
+            refs.update(urllib.parse.urljoin(path,v) for v in re.findall(r'(?:src|href)="([^"]+)"',content) if v.split('?')[0].endswith(('.js','.css','.wav')))
+          import time
+          def match(v):
+            data=urllib.request.urlopen('https://alphaenglishlab.github.io/website/'+v,timeout=30).read()
+            got=hashlib.sha1(b'blob '+str(len(data)).encode()+bytes([0])+data).hexdigest()
+            expect=subprocess.check_output(['git','rev-parse','HEAD:'+v.split('?')[0]],text=True).strip()
+            return got==expect
+          for attempt in range(20):
+            try:
+              if all(match(v) for v in sorted(refs)):break
+            except Exception as e:print('retry',str(e),flush=True)
+            time.sleep(15)
+          else:raise RuntimeError('deployment asset mismatch')
+          print('Exact baseline live blobs',group,len(refs),flush=True)
+          PY
+      - run: |
+          MODE=${{ matrix.mode }} GROUP=${{ matrix.group }} python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import os,json
+          mode=os.environ['MODE'];group=os.environ['GROUP']
+          base='https://alphaenglishlab.github.io/website/eiken-practice/'+group+'/'
+          cases=['index.html','q02.html','q03.html','q04.html'] if group.startswith('grade2') else ['index.html']
+          with sync_playwright() as p:
+            b=p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=[('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache'),'--autoplay-policy=no-user-gesture-required'])
+            print('Chrome',b.version,mode,group,flush=True)
+            for width in [320,360]:
+              for i,q in enumerate(cases):
+                c=b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                page=c.new_page();page.set_default_timeout(16000)
+                page.add_init_script("window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                page.goto(base+q)
+                assert page.locator('.lc-loop').count()==0 and page.locator('.lc-review').is_hidden()
+                page.locator('#start').click()
+                page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').duration>0")
+                key=page.locator('#quiz').get_attribute('data-key')
+                page.locator('input[name=ans][value="'+key+'"]').check()
+                assert page.locator('#check').is_disabled() and not page.evaluate("document.querySelector('#audio').loop")
+                page.evaluate("document.querySelector('#audio').currentTime=document.querySelector('#audio').duration-.25")
+                page.wait_for_function("!document.querySelector('#check').disabled")
+                assert page.locator('.lc-loop').count()==0 and not page.evaluate("document.querySelector('#audio').loop")
+                page.locator('#check').click()
+                assert page.locator('#result').inner_text()=='正解です。' and page.locator('#review').is_visible() and page.locator('#time').is_hidden()
+                if page.locator('.listening-controls').get_attribute('open') is None:page.locator('.listening-controls summary').click()
+                assert page.locator('.lc-review').is_visible() and page.locator('.lc-loop').count()==0
+                chosen='0.85' if (i+width//40)%2 else '1.15'
+                page.locator('.lc-rate').select_option(chosen)
+                page.wait_for_function('v=>document.querySelector("#audio").playbackRate===Number(v)',arg=chosen)
+                page.locator('.lc-review').click();page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('.lc-review').click();page.wait_for_function("document.querySelector('#audio').paused")
+                page.locator('.problem-nav a').first.click() if len(cases)>1 else page.locator('a[href="../"]').first.click()
+                page.go_back(wait_until='commit')
+                page.wait_for_function("window._persisted!==undefined && document.querySelector('.lc-rate')")
+                page.wait_for_timeout(500)
+                result=page.evaluate("""()=>({persisted:window._persisted,nav:performance.getEntriesByType('navigation')[0]?.type,rate:document.querySelector('.lc-rate').value,actual:document.querySelector('#audio').playbackRate,paused:document.querySelector('#audio').paused,score:document.querySelector('#result').textContent,review:!document.querySelector('#review').hidden,selected:document.querySelector('input[name=ans]:checked')?.value,overflow:document.documentElement.scrollWidth>innerWidth,loop:!!document.querySelector('.lc-loop')})""")
+                print(mode,group,width,q,chosen,json.dumps(result,ensure_ascii=False),flush=True)
+                assert result['persisted']==(mode=='cached') and result['paused'] and result['review'] and not result['overflow']
+                assert result['score']=='正解です。' and result['selected']==key
+                if mode=='fresh':assert result['nav']=='back_forward'
+                else:assert float(result['rate'])==result['actual']==float(chosen)
+                assert float(result['rate'])==result['actual']==(float(chosen) if mode=='cached' else 1)
+                if page.locator('.listening-controls').get_attribute('open') is None: page.locator('.listening-controls summary').click()
+                page.locator('.lc-review').click();page.wait_for_function("!document.querySelector('#audio').paused")
+                page.locator('.lc-review').click();page.wait_for_function("document.querySelector('#audio').paused")
+                assert page.locator('#result').inner_text()=='正解です。'
+                c.close()
+            b.close()
+          PY
