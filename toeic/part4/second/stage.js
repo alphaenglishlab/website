@@ -55,5 +55,14 @@ player.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=fal
 player.addEventListener('error',()=>{++generation;start.disabled=false;playStatus.textContent='音声を読み込めませんでした。';});
 window.addEventListener('pagehide',()=>{++generation;if(!done){start.disabled=false;playStatus.textContent='放送は停止しました。';}player.pause();});
 
+// Reflect the actual cursor after history navigation without changing playback.
+window.addEventListener('pageshow',()=>{
+  if(done || !player.paused || player.error)return;
+  if(player.currentTime>0){
+    start.textContent='放送を再開する';
+    playStatus.textContent='放送は一時停止しています。続けるにはボタンを押してください。';
+  }else start.textContent='放送を始める';
+});
+
 start.disabled=false;
 restoreGrade();
