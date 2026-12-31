@@ -55,4 +55,5 @@ player.addEventListener('ended',()=>{if(done)return;done=true;grade.disabled=fal
 player.addEventListener('error',()=>{++generation;start.disabled=false;playStatus.textContent='音声を読み込めませんでした。';});
 window.addEventListener('pagehide',()=>{++generation;if(!done){start.disabled=false;playStatus.textContent='放送は停止しました。';}player.pause();});
 
+start.disabled=false;
 restoreGrade();
