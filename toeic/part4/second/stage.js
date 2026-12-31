@@ -17,6 +17,12 @@ function renderGrade(choices){
   }
   status.textContent=count+' / 3 問正解';review.hidden=false;document.body.classList.add('review-unlocked');
 }
+review.addEventListener('toggle',()=>{
+  const saved=history.state?.[gradeHistoryKey];
+  if(!review.hidden&&saved?.item===gradeHistoryItem&&Array.isArray(saved.choices)){
+    try{history.replaceState({...history.state,[gradeHistoryKey]:{...saved,open:review.open}},'');}catch{}
+  }
+});
 form.addEventListener('change',clear);
 form.addEventListener('submit',e=>{
   e.preventDefault();
@@ -25,7 +31,7 @@ form.addEventListener('submit',e=>{
   if(selected.some(p=>!p)){clear();status.textContent='全3問に答えてください。';return;}
   const choices=selected.map(p=>p.value);
   renderGrade(choices);
-  try{history.replaceState({...history.state,[gradeHistoryKey]:{item:gradeHistoryItem,choices}},'');}catch{}
+  try{history.replaceState({...history.state,[gradeHistoryKey]:{item:gradeHistoryItem,choices,open:review.open}},'');}catch{}
 });
 function restoreGrade(){
   try{
@@ -36,6 +42,7 @@ function restoreGrade(){
       inputs.forEach((g,i)=>g.forEach(x=>{x.checked=x.value===choices[i];}));
       done=true;window.broadcastFinished=true;grade.disabled=false;start.disabled=true;playStatus.textContent='放送が終了しました。';
       renderGrade(choices);
+      review.open=saved.open===true;
     }else clearGradeHistory();
   }catch{}
 }
