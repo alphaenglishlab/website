@@ -56,7 +56,8 @@ jobs:
                               print('ABORT ACTUAL NONZERO RANGE',width,r,flush=True)
                               await route.abort('internetdisconnected')
                           else:await route.continue_()
-                      await page.route(re.compile(r'/[^/?]+\.wav(?:\?.*)?
+                      await page.route('**/*.wav',abort_next_media)
+                      await page.goto(base+'toeic/practice/')
                       await page.locator('a[href="'+href+'"]').click()
                       await page.wait_for_load_state('domcontentloaded')
                       start=page.locator('#broadcast' if s=='p4second' else '#start')
@@ -96,85 +97,6 @@ jobs:
                           print('LOSS STATE',await detail(),'actual abort count',fault['count'],flush=True)
                           assert await grade.is_disabled()
                           fault['armed']=False
-                          await client.send('Network.emulateNetworkConditions',{'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
-                          if await audio.evaluate('(a)=>a.error!==null'):
-                              print('GENUINE MEDIA ERROR',variant,width,flush=True)
-                              if await start.is_enabled():
-                                  await start.click()
-                                  try:await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').readyState>=3 && !document.querySelector('#audio').error",timeout=20000)
-                                  except Exception:print('RETRY FAILED',await detail(),flush=True)
-                                  else:print('RETRY RECOVERED',await detail(),flush=True)
-                              else:print('RETRY DISABLED',await detail(),flush=True)
-                              assert await grade.is_disabled()
-                              await page.reload(wait_until='domcontentloaded')
-                              print('RELOAD SELECTION',await detail(),flush=True)
-                              assert await grade.is_disabled()
-                              await start.click()
-                              await page.wait_for_function("document.querySelector('#audio').currentTime>.3 && !document.querySelector('#audio').paused",timeout=30000)
-                              print('RELOAD RECOVERED',await detail(),flush=True)
-                          else:
-                              old=await audio.evaluate('(a)=>a.currentTime')
-                              try:await page.wait_for_function("t=>{const a=document.querySelector('#audio');return !a.error && !a.paused && a.currentTime>t+.2}",arg=old,timeout=18000)
-                              except Exception:print('NO AUTO RECOVERY WITHIN18S',await detail(),flush=True)
-                              else:print('AUTO PROGRESSION',await detail(),flush=True)
-                      else:
-                          old=await audio.evaluate('(a)=>a.currentTime')
-                          await page.wait_for_function("t=>document.querySelector('#audio').currentTime>t+.2",arg=old)
-                          print('NORMAL CONTROL',await detail(),flush=True)
-                      print('END OBSERVATION',variant,await detail(),'errors',errs,flush=True)
-                      # Accelerated end and grading only if genuine playable current session; not evidence of full-length real-time broadcast.
-                      if await audio.evaluate('(a)=>!a.error&&!a.paused&&Number.isFinite(a.duration)'):
-                          for i,key in enumerate(keys):await page.locator('fieldset').nth(i).locator('input[value="'+str(key)+'"]').check()
-                          await audio.evaluate('(a)=>a.currentTime=a.duration-.3')
-                          await page.wait_for_function("!document.querySelector('form button').disabled",timeout=30000)
-                          await grade.click()
-                          assert await page.locator('form .result:visible').count()==3
-                          print('GRADE AFTER SESSION',await detail(),flush=True)
-                      else:print('GRADE NOT EXERCISED',flush=True)
-                      await c.close()
-                  await b.close()
-          asyncio.run(go())
-          PY
-),abort_next_media)
-                      await page.goto(base+'toeic/practice/')
-                      await page.locator('a[href="'+href+'"]').click()
-                      await page.wait_for_load_state('domcontentloaded')
-                      start=page.locator('#broadcast' if s=='p4second' else '#start')
-                      audio=page.locator('#audio')
-                      grade=page.locator('form button').last
-                      await start.wait_for(state='visible');assert await start.is_enabled()
-                      client=await c.new_cdp_session(page)
-                      await client.send('Network.enable')
-                      await client.send('Network.setCacheDisabled',{'cacheDisabled':True})
-                      await client.send('Network.emulateNetworkConditions',{'offline':False,'latency':400,'downloadThroughput':64000,'uploadThroughput':64000,'connectionType':'cellular3g'})
-                      await page.locator('fieldset').nth(0).locator('input[value="'+str(keys[0])+'"]').check()
-                      async def state():
-                          return await audio.evaluate('(a)=>({t:a.currentTime,d:a.duration,paused:a.paused,seeking:a.seeking,ready:a.readyState,network:a.networkState,loop:a.loop,rate:a.playbackRate,error:a.error?.code,src:a.currentSrc})')
-                      t=time.monotonic()
-                      try:
-                          await start.click()
-                          await page.wait_for_function("document.querySelector('#audio').currentTime>.3 && !document.querySelector('#audio').paused",timeout=45000)
-                      except Exception:
-                          print('INITIAL TIMEOUT',await state(),'status',await page.locator('#play-status,#player-state').inner_text(),flush=True);raise
-                      print('INITIAL PLAY',width,round(time.monotonic()-t,2),await state(),flush=True)
-                      assert await grade.is_disabled()
-                      await page.locator('fieldset').nth(1).locator('input[value="'+str(keys[1])+'"]').check()
-                      async def detail():
-                          return {**await state(),'buffered':await audio.evaluate('(a)=>Array.from({length:a.buffered.length},(_,i)=>[a.buffered.start(i),a.buffered.end(i)])'),'chosen':await page.locator('fieldset input:checked').evaluate_all('(a)=>a.map(x=>x.value)'),'enabled':await start.is_enabled(),'gradeDisabled':await grade.is_disabled(),'status':await page.locator('#play-status,#player-state').inner_text(),'events':await page.evaluate('window._mediaEvents')}
-                      print('BEFORE',await detail(),flush=True)
-                      if variant!='normal':
-                          await client.send('Network.emulateNetworkConditions',{'offline':True,'latency':0,'downloadThroughput':0,'uploadThroughput':0,'connectionType':'none'})
-                          if variant=='unbuffered_seek':
-                              pos=await audio.evaluate('(a)=>a.duration*.7')
-                              buffered=await audio.evaluate('(a)=>Array.from({length:a.buffered.length},(_,i)=>[a.buffered.start(i),a.buffered.end(i)])')
-                              if not any(a<=pos<=z for a,z in buffered):
-                                  print('TEST-ONLY SEEK TO UNBUFFERED',pos,buffered,flush=True)
-                                  await audio.evaluate('(a,t)=>a.currentTime=t',pos)
-                              else:print('UNBUFFERED SEEK NOT EXERCISED',pos,buffered,flush=True)
-                          try:await page.wait_for_function("document.querySelector('#audio').error",timeout=14000)
-                          except Exception:print('NO MEDIA ERROR DURING 14S LOSS',flush=True)
-                          print('LOSS STATE',await detail(),flush=True)
-                          assert await grade.is_disabled()
                           await client.send('Network.emulateNetworkConditions',{'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':-1})
                           if await audio.evaluate('(a)=>a.error!==null'):
                               print('GENUINE MEDIA ERROR',variant,width,flush=True)
