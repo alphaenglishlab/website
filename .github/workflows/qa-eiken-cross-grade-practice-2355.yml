@@ -1,0 +1,86 @@
+name: QA Eiken cross-grade practice
+on:
+  push:
+    branches: ['qa/eiken-cross-grade-practice-2355']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        mode: [fresh,cached]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e8c113f5c459141d325b2ad9a55c2f2788784f67
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} MODE=${{ matrix.mode }} python - <<'PY'
+          import asyncio, os, pathlib, re, urllib.request, urllib.parse
+          from playwright.async_api import async_playwright
+          base='https://alphaenglishlab.github.io/website/'
+          width=int(os.environ['WIDTH']); mode=os.environ['MODE']
+          g4='eiken-practice/grade4/part3/'
+          g3='eiken-practice/grade3/part3/'
+          hub='eiken-practice/'
+          assets={hub+'index.html',hub+'grade4/index.html',hub+'grade3/index.html','material-navigation.css'}
+          for path in [g4,g3]:
+              h=path+'index.html'; assets.add(h)
+              for v in re.findall(r'(?:src|href)="([^"]+)"',pathlib.Path(h).read_text()):
+                  if v.split('?')[0].endswith(('.js','.css','.wav')): assets.add(urllib.parse.urljoin(h,v))
+          for v in sorted(assets):
+              expected=pathlib.Path(v.split('?')[0]).read_bytes()
+              data=urllib.request.urlopen(base+v,timeout=45).read()
+              assert data==expected,v
+          print('EXACT ASSETS',len(assets),flush=True)
+          async def go():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,ignore_default_args=['--disable-back-forward-cache'] if mode=='cached' else [],args=['--autoplay-policy=no-user-gesture-required',('--enable-features=BackForwardCache' if mode=='cached' else '--disable-features=BackForwardCache')])
+                  c=await b.new_context(**{**p.devices['Pixel 7'],'viewport':{'width':width,'height':900}})
+                  page=await c.new_page(); page.set_default_timeout(25000); errs=[]
+                  page.on('pageerror',lambda e:errs.append(str(e)))
+                  await page.add_init_script("window._persisted=undefined;window.addEventListener('pageshow',e=>window._persisted=e.persisted)")
+                  async def state():
+                      return await page.evaluate("""()=>({src:document.querySelector('#audio').getAttribute('src'),paused:document.querySelector('#audio').paused,t:document.querySelector('#audio').currentTime,loop:document.querySelector('#audio').loop,start:document.querySelector('#start').disabled,check:document.querySelector('#check').disabled,choice:document.querySelector('input[name=ans]:checked')?.value??null,hidden:document.querySelector('#review').hidden,result:document.querySelector('#result').textContent,persisted:window._persisted,status:document.querySelector('#status').textContent})""")
+                  async def start():
+                      await page.locator('#start').click()
+                      await page.wait_for_function("!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime>.3")
+                      assert (await state())['check']
+                  async def grade():
+                      await page.locator('input[name=ans][value="1"]').check()
+                      await page.evaluate("()=>{const a=document.querySelector('#audio');a.currentTime=a.duration-.05}")
+                      await page.wait_for_function("!document.querySelector('#check').disabled")
+                      await page.locator('#check').click()
+                      a=await state()
+                      assert a['choice']=='1' and not a['hidden'] and a['result']=='正解です。' and a['paused'],a
+                      print('GRADED',a,flush=True)
+                  await page.goto(base+g4);await start()
+                  await page.locator('input[name=ans][value="2"]').check()
+                  await page.locator('p.flag a[href="../../"]').click()
+                  await page.locator('a[href="grade3/"]').click()
+                  await page.locator('a[href="part3/"]').click()
+                  await page.wait_for_function("!document.querySelector('#start').disabled")
+                  a=await state();assert a['paused'] and a['t']==0 and not a['loop'] and a['hidden'] and a['choice']==None and 'g3-p3' in a['src'],a
+                  print('CROSS GRADE DURING PLAYBACK',a,flush=True)
+                  await start();await grade()
+                  await page.locator('p.flag a[href="../../"]').click()
+                  await page.go_back(wait_until='commit')
+                  await page.wait_for_function("typeof window._persisted==='boolean' && !document.querySelector('#review').hidden")
+                  a=await state();assert a['persisted']==(mode=='cached') and a['choice']=='1' and a['result']=='正解です。' and a['paused'],a
+                  print('GRADE3 BACK',a,flush=True)
+                  await page.go_back(wait_until='commit'); await page.go_back(wait_until='commit');await page.go_back(wait_until='commit')
+                  assert page.url==base+g4,page.url
+                  await page.wait_for_function("typeof window._persisted==='boolean' && !document.querySelector('#start').disabled")
+                  a=await state()
+                  assert a['persisted']==(mode=='cached') and a['paused'] and not a['loop'] and a['hidden'] and a['check'] and 'g4-p3' in a['src'],a
+                  print('GRADE4 BACK INTERRUPTED',a,flush=True)
+                  await start();await grade()
+                  assert not errs,errs
+                  print('PASS',width,mode,flush=True)
+                  await c.close();await b.close()
+          asyncio.run(go())
+          PY
