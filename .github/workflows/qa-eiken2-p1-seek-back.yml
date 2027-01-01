@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        width: [1363]
+        width: [320, 360]
         history: [fresh,cache]
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +29,12 @@ jobs:
           pinned='f227a802f4732e70d94819fad237ac7df58b82de'
           common='assets/exam-listening-controls.js'
           # Verify exact public baseline assets; no private material.
-          paths=[root+'index.html',root+'q02.html',root+'q03.html',root+'q04.html']
+          marked=[root+'index.html',root+'q02.html',root+'q03.html',root+'q04.html']
+          paths=marked+['eiken-practice/grade2/part2/index.html']
+          asset_pages=paths+['eiken-practice/grade2/part2/q02.html']
           old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
-          assets={p for p in paths}
-          for path in paths:
+          assets={p for p in asset_pages}
+          for path in asset_pages:
               for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
                   if a.split('?')[0].endswith(('.js','.css','.wav')):
                       assets.add(urllib.parse.urljoin(path,a))
@@ -42,7 +44,7 @@ jobs:
           print('Exact baseline public assets',len(assets),flush=True)
           # Rebase the scope-limited candidate over the exact current public pages in memory.
           adjusted={}
-          for path in paths:
+          for path in marked:
               source=old(path).decode()
               assert source.count('data-listening-rate-sync="true"')==1 and source.count('v=pause-rate-20261229')==1
               adjusted[path]=source.replace('data-listening-rate-sync="true"','data-listening-rate-sync="true" data-listening-seek-sync="true"').replace('v=pause-rate-20261229','v=seek-back-20270101').encode()
@@ -53,9 +55,9 @@ jobs:
           assert source.count(hook)==1
           adjusted[common]=source.replace(hook,hook+'\n      if (box.open && audio.dataset.listeningSeekSync === "true" && !parked && !pending && !pauseDone && loaded() && !audio.error) slider.value = String(audio.currentTime);').encode()
           async def read(page):
-              return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
+              return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, loop:a.loop,mediaError:a.error?.code??null,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
           async def check(b,candidate,idx):
-              c=await b.new_context(no_viewport=True)
+              c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=True)
               page=await c.new_page()
               page.set_default_timeout(12000)
               errors=[];injected=[]
@@ -64,10 +66,10 @@ jobs:
                   async def intercept(route):
                       u=urllib.parse.urlparse(route.request.url); rel=u.path.removeprefix('/website/')
                       h=(rel+'index.html' if rel==root else rel)
-                      if h in paths:
+                      if h in marked:
                           injected.append(h)
                           await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=adjusted[h])
-                      elif rel==common and u.query=='v=seek-back-20270101':
+                      elif rel==common and (u.query=='v=seek-back-20270101' or (idx==4 and u.query=='v=pause-rate-20261229')):
                           injected.append(rel)
                           await route.fulfill(status=200,content_type='application/javascript; charset=utf-8',body=adjusted[common])
                       else:
@@ -82,7 +84,8 @@ jobs:
               await page.locator('#start').click()
               await page.wait_for_function("document.querySelector('audio').currentTime>0.3")
               await page.locator('summary').first.click()
-              await page.wait_for_function("document.querySelector('audio').currentTime>=20.45",timeout=35000)
+              target=20.45 if idx==0 else 8
+              await page.wait_for_function("t=>document.querySelector('audio').currentTime>=Math.min(t,document.querySelector('audio').duration-5.5)",arg=target,timeout=35000)
               rewindBefore=await read(page)
               await page.get_by_role('button',name='5秒戻す').click()
               rewindAfter=await read(page)
@@ -98,7 +101,8 @@ jobs:
               await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>=Math.min(32.7,document.querySelector('audio').duration-1.1)")
               before=await read(page);assert before['rate']==1.15 and before['selected']==answer
               await page.locator('.problem-next a').click()
-              await page.wait_for_function("!document.querySelector('#start').disabled")
+              await page.wait_for_url(lambda u:u!=url,wait_until='commit')
+              await page.locator('h1').wait_for()
               await page.evaluate('history.back()')
               # BFCache does not refire DOMContentLoaded. Wait for the original URL and actual state, not a load event.
               await page.wait_for_url(url,wait_until='commit')
@@ -115,8 +119,8 @@ jobs:
               assert after['selected']==answer and after['paused'] and after['rate']==after['rateUI'] and not errors
               if mode=='fresh':assert not after['same'],after
               if candidate:
-                  assert common in injected and paths[idx] in injected
-                  assert not stale,after
+                  assert common in injected and (paths[idx] in injected)==(idx!=4)
+                  if idx!=4: assert not stale,after
                   assert after['aria']==after['clockExpected'],after
                   assert after['backDisabled']==(after['t']<=0),after
               # Deterministic display-only reproduction of the exact state seen in Cloud Chrome.
@@ -135,8 +139,27 @@ jobs:
               fixture_stale=abs(fixture_after['seek'] - min(fixture_after['t'],fixture_after['seekMax']))>max(.11,fixture_after['step']+.01)
               stable_fields=['t','rate','rateUI','paused','selected','correct','reviewOpen','aria','backDisabled']
               assert all(before_fixture[k]==fixture_after[k] for k in stable_fields), [before_fixture,fixture_after]
-              assert fixture_stale == (not candidate),(candidate,fixture_after)
+              assert fixture_stale == (not (candidate and idx!=4)),(candidate,fixture_after)
+              assert fixture_after['width']==width and not fixture_after['mediaError'],fixture_after
               print(json.dumps({'fixture':'explicitly injected stale slider value','mode':mode,'candidate':candidate,'idx':idx,'injected':injected_fixture,'after':fixture_after,'stale':fixture_stale},ensure_ascii=False),flush=True)
+              # Confirm normal review playback, rate, loop and rewind remain functional after test.
+              loop=page.get_by_role('button',name='ループ再生：オフ')
+              await loop.click()
+              assert (await read(page))['loop']
+              await page.get_by_role('button',name='ループ再生：オン').click()
+              assert not (await read(page))['loop']
+              if fixture_after['t']>5:
+                  await page.get_by_role('button',name='5秒戻す').click()
+                  await page.wait_for_function("t=>document.querySelector('audio').currentTime<t-4",arg=fixture_after['t'])
+              await page.locator('#start').click()
+              await page.wait_for_function("!document.querySelector('audio').paused")
+              await page.locator('#start').click()
+              await page.wait_for_function("document.querySelector('audio').paused")
+              await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+              normal=await read(page)
+              assert normal['selected']==answer and normal['correct']=='正解です。' and normal['paused'] and not normal['loop'] and not normal['mediaError'] and not errors,normal
+              assert normal['rate']==normal['rateUI'] and abs(normal['seek']-min(normal['t'],normal['seekMax']))<=max(.11,normal['step']+.01),normal
+              print(json.dumps({'normalReview':True,'mode':mode,'candidate':candidate,'idx':idx,'after':normal,'errors':errors},ensure_ascii=False),flush=True)
               await c.close()
               return stale
           async def go():
@@ -146,7 +169,7 @@ jobs:
                   b=await p.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=args,ignore_default_args=['--disable-back-forward-cache'])
                   observations=[]
                   for candidate in [False,True]:
-                      for idx in [0,1]:
+                      for idx in [0,1,2,3,4]:
                           observations.append((candidate,idx,await check(b,candidate,idx)))
                   print('NATURAL_BASELINE_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
                   await b.close()
