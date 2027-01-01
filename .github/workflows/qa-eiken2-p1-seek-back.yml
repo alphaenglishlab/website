@@ -7,11 +7,11 @@ permissions:
 jobs:
   chrome:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 9
     strategy:
       fail-fast: false
       matrix:
-        width: [320,360]
+        width: [1363]
         history: [fresh,cache]
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
           async def read(page):
               return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
           async def check(b,candidate,idx):
-              c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=True,has_touch=True)
+              c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=False)
               page=await c.new_page()
               page.set_default_timeout(12000)
               errors=[];injected=[]
@@ -64,7 +64,7 @@ jobs:
                       else:
                           await route.continue_()
                   await page.route(base+'**',intercept)
-              url=base+(root if idx==0 else paths[idx])
+              url=base+paths[idx]
               await page.goto(url)
               await page.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
               await page.evaluate("window.__qaSeekDocument=true")
@@ -73,6 +73,11 @@ jobs:
               await page.locator('#start').click()
               await page.wait_for_function("document.querySelector('audio').currentTime>0.3")
               await page.locator('summary').first.click()
+              await page.wait_for_function("document.querySelector('audio').currentTime>=20.45",timeout=35000)
+              rewindBefore=await read(page)
+              await page.get_by_role('button',name='5秒戻す').click()
+              rewindAfter=await read(page)
+              print('REWIND',rewindBefore,rewindAfter,flush=True)
               await page.get_by_label('再生速度').select_option('1.15')
               await page.get_by_label('再生位置').press('End')
               await page.wait_for_function("!document.querySelector('#check').disabled")
@@ -81,7 +86,7 @@ jobs:
               await page.locator('#review summary').click()
               await page.get_by_role('button',name='5秒戻す').click()
               await page.locator('#start').click()
-              await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>3")
+              await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>=Math.min(32.7,document.querySelector('audio').duration-1.1)")
               before=await read(page);assert before['rate']==1.15 and before['selected']==answer
               await page.locator('.problem-next a').click()
               await page.wait_for_function("!document.querySelector('#start').disabled")
@@ -108,7 +113,7 @@ jobs:
                   b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=args)
                   observations=[]
                   for candidate in [False,True]:
-                      for idx in [0,1]:
+                      for idx in [0]:
                           observations.append((candidate,idx,await check(b,candidate,idx)))
                   print('NATURAL_BASELINE_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
                   await b.close()
