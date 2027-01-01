@@ -48,7 +48,10 @@ jobs:
               adjusted[path]=source.replace('data-listening-rate-sync="true"','data-listening-rate-sync="true" data-listening-seek-sync="true"').replace('v=pause-rate-20261229','v=seek-back-20270101').encode()
           line='if (!parked && !pending && !pauseDone) rate.value = String(audio.playbackRate);'
           assert old(common).decode().count(line)==1
-          adjusted[common]=old(common).decode().replace(line,'if (!parked && !pending && !pauseDone) { rate.value = String(audio.playbackRate); if (audio.dataset.listeningSeekSync === "true") update(); }').encode()
+          source=old(common).decode().replace(line,'if (!parked && !pending && !pauseDone) { rate.value = String(audio.playbackRate); if (audio.dataset.listeningSeekSync === "true" && loaded() && !audio.error) slider.value = String(audio.currentTime); }')
+          hook="box.addEventListener('toggle', () => {"
+          assert source.count(hook)==1
+          adjusted[common]=source.replace(hook,hook+'\n      if (box.open && audio.dataset.listeningSeekSync === "true" && !parked && !pending && !pauseDone && loaded() && !audio.error) slider.value = String(audio.currentTime);').encode()
           async def read(page):
               return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
           async def check(b,candidate,idx):
@@ -116,6 +119,24 @@ jobs:
                   assert not stale,after
                   assert after['aria']==after['clockExpected'],after
                   assert after['backDisabled']==(after['t']<=0),after
+              # Deterministic display-only reproduction of the exact state seen in Cloud Chrome.
+              # This is NOT natural history restoration. We deliberately corrupt the range value only.
+              await page.locator('summary').first.click()
+              await page.wait_for_function("!document.querySelector('details.listening-controls').open")
+              before_fixture = await read(page)
+              wrong = 33.2 if before_fixture['t']<1 else 0
+              await page.locator('#listening-controls-0-seek').evaluate('(s,x)=>s.value=String(x)',wrong)
+              injected_fixture=await read(page)
+              assert abs(injected_fixture['seek'] - min(injected_fixture['t'],injected_fixture['seekMax']))>1
+              await page.locator('summary').first.click()
+              await page.wait_for_function("document.querySelector('details.listening-controls').open")
+              await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+              fixture_after=await read(page)
+              fixture_stale=abs(fixture_after['seek'] - min(fixture_after['t'],fixture_after['seekMax']))>max(.11,fixture_after['step']+.01)
+              stable_fields=['t','rate','rateUI','paused','selected','correct','reviewOpen','aria','backDisabled']
+              assert all(before_fixture[k]==fixture_after[k] for k in stable_fields), [before_fixture,fixture_after]
+              assert fixture_stale == (not candidate),(candidate,fixture_after)
+              print(json.dumps({'fixture':'explicitly injected stale slider value','mode':mode,'candidate':candidate,'idx':idx,'injected':injected_fixture,'after':fixture_after,'stale':fixture_stale},ensure_ascii=False),flush=True)
               await c.close()
               return stale
           async def go():
@@ -125,7 +146,7 @@ jobs:
                   b=await p.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=args,ignore_default_args=['--disable-back-forward-cache'])
                   observations=[]
                   for candidate in [False,True]:
-                      for idx in [0]:
+                      for idx in [0,1]:
                           observations.append((candidate,idx,await check(b,candidate,idx)))
                   print('NATURAL_BASELINE_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
                   await b.close()
