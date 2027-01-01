@@ -55,7 +55,7 @@ jobs:
           assert source.count(hook)==1
           adjusted[common]=source.replace(hook,hook+'\n      if (box.open && audio.dataset.listeningSeekSync === "true" && !parked && !pending && !pauseDone && loaded() && !audio.error) slider.value = String(audio.currentTime);').encode()
           async def read(page):
-              return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, loop:a.loop,mediaError:a.error?.code??null,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
+              return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, loop:a.loop,mediaError:a.error?.code??null,viewportWidth:window.innerWidth,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
           async def check(b,candidate,idx):
               c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=True)
               page=await c.new_page()
@@ -140,7 +140,7 @@ jobs:
               stable_fields=['t','rate','rateUI','paused','selected','correct','reviewOpen','aria','backDisabled']
               assert all(before_fixture[k]==fixture_after[k] for k in stable_fields), [before_fixture,fixture_after]
               assert fixture_stale == (not (candidate and idx!=4)),(candidate,fixture_after)
-              assert fixture_after['width']==width and not fixture_after['mediaError'],fixture_after
+              assert fixture_after['viewportWidth']==width and fixture_after['width']<=width and fixture_after['scrollWidth']<=width and not fixture_after['mediaError'],fixture_after
               print(json.dumps({'fixture':'explicitly injected stale slider value','mode':mode,'candidate':candidate,'idx':idx,'injected':injected_fixture,'after':fixture_after,'stale':fixture_stale},ensure_ascii=False),flush=True)
               # Confirm normal review playback, rate, loop and rewind remain functional after test.
               loop=page.get_by_role('button',name='ループ再生：オフ')
