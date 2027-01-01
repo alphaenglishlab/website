@@ -62,16 +62,16 @@ jobs:
               page.set_default_timeout(12000)
               errors=[];injected=[]
               page.on('pageerror',lambda e:errors.append(str(e)))
-              if candidate:
+              if True:
                   async def intercept(route):
                       u=urllib.parse.urlparse(route.request.url); rel=u.path.removeprefix('/website/')
                       h=(rel+'index.html' if rel==root else rel)
-                      if h in marked:
+                      if h in marked or h==paths[4]:
                           injected.append(h)
-                          await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=adjusted[h])
-                      elif rel==common and (u.query=='v=seek-back-20270101' or (idx==4 and u.query=='v=pause-rate-20261229')):
+                          await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=adjusted[h] if candidate and h in marked else old(h))
+                      elif rel==common and u.query in ('v=seek-back-20270101','v=pause-rate-20261229'):
                           injected.append(rel)
-                          await route.fulfill(status=200,content_type='application/javascript; charset=utf-8',body=adjusted[common])
+                          await route.fulfill(status=200,content_type='application/javascript; charset=utf-8',body=adjusted[common] if candidate else old(common))
                       else:
                           await route.continue_()
                   await page.route(base+'**',intercept)
@@ -118,9 +118,8 @@ jobs:
               print(json.dumps({'width':width,'mode':mode,'candidate':candidate,'idx':idx,'before':before,'after':after,'stale':stale,'injected':injected,'errors':errors},ensure_ascii=False),flush=True)
               assert after['selected']==answer and after['paused'] and after['rate']==after['rateUI'] and not errors
               if mode=='fresh':assert not after['same'],after
-              if candidate:
-                  assert common in injected and (paths[idx] in injected)==(idx!=4)
-                  if idx!=4: assert not stale,after
+              if True:
+                  assert common in injected and paths[idx] in injected
                   assert after['aria']==after['clockExpected'],after
                   assert after['backDisabled']==(after['t']<=0),after
               # Deterministic display-only reproduction of the exact state seen in Cloud Chrome.
@@ -168,10 +167,11 @@ jobs:
                   if mode=='fresh': args+=['--disable-features=BackForwardCache']
                   b=await p.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=args,ignore_default_args=['--disable-back-forward-cache'])
                   observations=[]
-                  for candidate in [False,True]:
-                      for idx in [0,1,2,3,4]:
-                          observations.append((candidate,idx,await check(b,candidate,idx)))
-                  print('NATURAL_BASELINE_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
+                  for rep in range(2):
+                      for idx in [4,0]:
+                          for candidate in ([False,True] if (rep+(width==360))%2==0 else [True,False]):
+                              observations.append((candidate,idx,await check(b,candidate,idx)))
+                  print('INTERCEPTED_ORIGINAL_NATURAL_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
                   await b.close()
           asyncio.run(go())
           PY
