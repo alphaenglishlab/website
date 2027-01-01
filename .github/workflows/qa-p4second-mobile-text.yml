@@ -1,4 +1,4 @@
-name: TOEIC P4 second mobile QA
+name: TOEIC P4 second direct public enlarged-text QA
 on:
   push:
     branches: [qa/p4second-mobile-text-20270102]
@@ -25,7 +25,7 @@ jobs:
           from playwright.async_api import async_playwright
           w=int(os.environ['WIDTH'])
           base='https://alphaenglishlab.github.io/website/'
-          main='803aa31beeda469d43dd7745b985446a681a7148'
+          main='77c9e4e0fff97b4710e9a5f5824f7ca5fc2bc30c'
           paths=['toeic/part4/second/index.html']
           patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n section .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n section .listening-volume>label{padding-inline:0;min-width:0}\n .listening-controls .lc-row>label{min-width:0;max-width:100%;flex-wrap:wrap}\n .listening-controls .lc-rate{min-width:0;max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
           def gb(ref,p):return subprocess.check_output(['git','show',ref+':'+p])
@@ -51,10 +51,6 @@ jobs:
               p=await c.new_page();p.set_default_timeout(25000);errors=[]
               p.on('pageerror',lambda e:errors.append(str(e)))
               assert variant in ('baseline','candidate')
-              if variant=='candidate':
-                  candidate=gb('c8c2d756069a38eb17b9dc3d239118fb61965266',path)
-                  assert candidate==gb(main,path).replace(b'</style>',patch.encode()+b'</style>')
-                  await p.route(base+path,lambda route:route.fulfill(body=candidate,content_type='text/html; charset=utf-8'))
               await p.goto(base+path);await p.wait_for_function("!document.querySelector('#broadcast').disabled")
               await p.add_style_tag(content='html{font-size:'+str(scale)+'%;}body{font-family:"Noto Sans CJK JP",system-ui,sans-serif;font-size:1rem}')
               await p.evaluate('document.fonts.ready')
@@ -95,7 +91,6 @@ jobs:
                   b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required','--hide-scrollbars'])
                   for p in paths:
                       for scale in (100,200):
-                          await run(b,p,'baseline',scale)
                           await run(b,p,'candidate',scale)
                   await b.close()
           asyncio.run(go())
