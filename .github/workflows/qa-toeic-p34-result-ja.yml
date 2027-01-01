@@ -1,4 +1,4 @@
-name: TOEIC P34 result language Chrome regression
+name: TOEIC P34 result language public direct verification
 on:
   push:
     branches: [qa/toeic-p34-result-ja-20270102]
@@ -24,15 +24,18 @@ jobs:
           from playwright.async_api import async_playwright
           w=int(os.environ['WIDTH'])
           base='https://alphaenglishlab.github.io/website/'
-          main='55946585fc26d6ba62f13bdd38d5dabe7a488d0a'
-          cand='2e31a3f392cf1f7eab460bcfd03d774173500aaa'
+          main='74ed7e8c6b4be76ff348eb64ed9bbab1eb3bc27b'
+          cand='74ed7e8c6b4be76ff348eb64ed9bbab1eb3bc27b'
           paths=['toeic/part3/index.html','toeic/part4/index.html']
           def gb(ref,p):return subprocess.check_output(['git','show',ref+':'+p])
           def read(u):return urllib.request.urlopen(u,timeout=30).read()
           assets=set()
           for p in paths:
               old=gb(main,p); new=gb(cand,p)
-              assert old.replace(b'<p class="result" hidden aria-live="polite">',b'<p class="result" hidden aria-live="polite" lang="ja">')==new
+              assert old==new and old.count(b'class="result" hidden aria-live="polite" lang="ja"')==3
+              for attempt in range(12):
+                  if read(base+p)==old:break
+                  time.sleep(10)
               assert read(base+p)==old
               for m in re.findall(rb'(?:src|href)="([^"]+)"',old):
                   a=m.decode()
@@ -55,8 +58,7 @@ jobs:
               c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
               p=await c.new_page();p.set_default_timeout(25000);errors=[]
               p.on('pageerror',lambda e:errors.append(str(e)))
-              if variant=='candidate':
-                  await p.route(base+path,lambda r:r.fulfill(body=gb(cand,path),content_type='text/html; charset=utf-8'))
+              assert variant=='candidate'
               await p.goto(base+path);await p.wait_for_function("!document.querySelector('#start').disabled")
               cdp=await c.new_cdp_session(p);await cdp.send('Accessibility.enable')
               before=await inspect(p,cdp,variant,False)
@@ -86,7 +88,7 @@ jobs:
               async with async_playwright() as pw:
                   b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required','--hide-scrollbars'])
                   for p in paths:
-                      a=await run(b,p,'baseline');z=await run(b,p,'candidate');assert a==z,(a,z)
+                      await run(b,p,'candidate')
                   await b.close()
           asyncio.run(go())
           PY
