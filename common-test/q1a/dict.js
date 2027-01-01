@@ -44,6 +44,7 @@ function onInput(){
  clearDiagnosis();
  if(!hasCurrentGrade)return;
  hasCurrentGrade=false;
+ $('review').hidden=true;$('review').open=false;
  $('score').textContent='解答を変更しました。もう一度採点できます。';
 }
 function activate(item){
