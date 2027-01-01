@@ -1,0 +1,99 @@
+name: QA Eiken practice narrow text
+on:
+  push:
+    branches: [qa/eiken-practice-narrow-text-candidate-20270101]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        scale: [100,150]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: sudo apt-get update -qq && sudo apt-get install -qy fonts-noto-cjk
+      - run: |
+          WIDTH=${{ matrix.width }} SCALE=${{ matrix.scale }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']);scale=int(os.environ['SCALE'])
+          base='https://alphaenglishlab.github.io/website/'
+          paths=['eiken-practice/'+root+'/'+name for root in ['grade4/part3','grade3/part3','pre2/part3','grade2/part1','grade2/part2'] for name in (['index.html'] if root.startswith(('grade4','grade3')) else ['index.html','q02.html','q03.html','q04.html'])]
+          assets=set(paths)
+          pinned='4be1b9896939b8a6da5aa11bc0b3b29d7839e0b3'
+          old=lambda p:subprocess.check_output(['git','show',pinned+':'+p])
+          review='eiken-practice/review.css'
+          assert pathlib.Path(review).read_bytes().startswith(old(review))
+          assets.add('assets/toeic-question-picker.css?v=three-exam-picker-1')
+          for path in paths:
+              assert pathlib.Path(path).read_bytes()==old(path).replace(b'href="../../review.css"',b'href="../../review.css?v=narrow-text-20270101"')
+              for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
+                  if a.split('?')[0].endswith(('.js','.css','.wav')):
+                      assets.add(urllib.parse.urljoin(path,a))
+          for a in sorted(assets):
+              rel=a.split('?')[0];expected=old(rel)
+              if rel not in paths and rel!=review:assert pathlib.Path(rel).read_bytes()==expected,rel
+              req=urllib.request.Request(base+a,headers={'Cache-Control':'no-cache'})
+              assert urllib.request.urlopen(req,timeout=45).read()==expected,(a,'public deployment mismatch')
+          print('EXACT_LIVE_PUBLIC_ASSETS',len(assets),flush=True)
+          async def measure(page):
+              return await page.evaluate("""()=>{const box=document.querySelector('main'),panel=document.querySelector('.listening-controls'),row=panel.querySelector('.lc-row'),rv=document.querySelector('#review'),r=el=>el?.getBoundingClientRect(),show=el=>r(el)?.width&&r(el)?.height,extent=el=>{const b=r(el);return b?{left:+b.left.toFixed(2),right:+b.right.toFixed(2),w:+b.width.toFixed(2),client:el.clientWidth,scroll:el.scrollWidth}:null};return {viewport:innerWidth,document:document.documentElement.scrollWidth,main:extent(box),panel:extent(panel),row:extent(row),rate:extent(panel.querySelector('.lc-rate')),volume:extent(document.querySelector('.listening-volume')),choices:extent(document.querySelector('#choices')),review:extent(rv),overflow:[...document.querySelectorAll('main *')].filter(e=>show(e)&&r(e).right>innerWidth+1).map(e=>({tag:e.tagName,cls:e.className?.toString().slice(0,80),id:e.id,right:+r(e).right.toFixed(2),text:e.textContent?.trim().slice(0,35)})).slice(0,20),font:getComputedStyle(document.body).fontSize}}""")
+          async def run():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for path in paths:
+                      c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=False)
+                      page=await c.new_page()
+                      errors=[]
+                      page.on('pageerror',lambda e:errors.append(str(e)))
+                      hits=[]
+                      async def serve(route):
+                          rel=urllib.parse.urlsplit(route.request.url).path.removeprefix('/website/')
+                          assert rel in (path,review),rel
+                          hits.append(rel)
+                          await route.fulfill(status=200,content_type='text/html' if rel==path else 'text/css',body=pathlib.Path(rel).read_bytes())
+                      await page.route(base+path,serve)
+                      await page.route(base+review+'?v=narrow-text-20270101',serve)
+                      await page.goto(base+path)
+                      await page.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('.lc-rate')")
+                      if scale==150:await page.add_style_tag(content='html{font-size:150%!important}body{font-family:"Noto Sans CJK JP",sans-serif!important}')
+                      else:await page.add_style_tag(content='body{font-family:"Noto Sans CJK JP",sans-serif!important}')
+                      await page.evaluate("document.fonts.ready")
+                      await page.locator('details.listening-controls>summary').click()
+                      before=await measure(page)
+                      assert hits.count(path)==1 and hits.count(review)==1,hits
+                      assert before['document']<=width+1 and all(before[k]['scroll']<=before[k]['client']+1 for k in ('panel','row','volume','choices')),before
+                      assert before['rate']['right']<=before['row']['right']+1,before
+                      await page.get_by_label('再生速度').select_option('1.25')
+                      await page.locator('#start').click()
+                      await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>0.15 && document.querySelector('audio').playbackRate===1.25")
+                      key=await page.locator('#quiz').get_attribute('data-key')
+                      await page.locator('input[name=ans][value="'+key+'"]').check()
+                      # Exercise the real completion by keyboard End on the existing seek slider.
+                      seek=page.locator('details.listening-controls input[type=range]')
+                      await seek.press('End')
+                      try:
+                          await page.wait_for_function("!document.querySelector('#check').disabled",timeout=3000)
+                          await page.locator('#check').click()
+                          await page.locator('#review summary').click()
+                          after=await measure(page)
+                          after['score']=await page.locator('#result').inner_text()
+                          after['selected']=await page.locator('input[name=ans]:checked').get_attribute('value')
+                          assert after['selected']==key and '正解' in after['score'],after
+                      except Exception as e:
+                          after={'uncertainGrade':str(e).splitlines()[0]}
+                      assert not errors and 'uncertainGrade' not in after,after
+                      assert after['document']<=width+1 and all(after[k]['scroll']<=after[k]['client']+1 for k in ('panel','row','volume','choices')),after
+                      print('LAYOUT',json.dumps({'width':width,'scale':scale,'path':path,'before':before,'after':after,'errors':errors,'routes':hits},ensure_ascii=False),flush=True)
+                      await c.close()
+                  await b.close()
+          asyncio.run(run())
+          PY
