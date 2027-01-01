@@ -27,7 +27,7 @@ jobs:
           base='https://alphaenglishlab.github.io/website/'
           main='74ed7e8c6b4be76ff348eb64ed9bbab1eb3bc27b'
           paths=['toeic/part3/index.html','toeic/part4/index.html']
-          patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n #question-graphic td,#question-graphic th{overflow-wrap:anywhere}\n .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n .listening-controls .lc-row>label{min-width:0;max-width:100%}\n .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
+          patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n #question-graphic td,#question-graphic th{overflow-wrap:anywhere}\n section .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n section .listening-volume>label{padding-inline:0;min-width:0}\n .listening-controls .lc-row>label{min-width:0;max-width:100%}\n .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
           def gb(ref,p):return subprocess.check_output(['git','show',ref+':'+p])
           def read(u):return urllib.request.urlopen(u,timeout=30).read()
           assets=set()
