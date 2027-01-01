@@ -591,7 +591,7 @@
       // A fresh document restored from history can get a stale select value
       // independently of its media element. Reflect the actual rate only.
       if (audio.dataset.listeningRateSync === 'true') requestAnimationFrame(() => {
-        if (!parked && !pending && !pauseDone) rate.value = String(audio.playbackRate);
+        if (!parked && !pending && !pauseDone) { rate.value = String(audio.playbackRate); if (audio.dataset.listeningSeekSync === "true" && loaded() && !audio.error) slider.value = String(audio.currentTime); }
       });
       if (!parked) return;
       if (!audio.paused) audio.pause();
@@ -630,6 +630,7 @@
     audio.addEventListener('error', cancelPending);
     rate.addEventListener('change', () => request(null, Number(rate.value)));
     box.addEventListener('toggle', () => {
+      if (box.open && audio.dataset.listeningSeekSync === "true" && !parked && !pending && !pauseDone && loaded() && !audio.error) slider.value = String(audio.currentTime);
       if (box.open && hasSource() && !loaded() && audio.paused && !audio.error) audio.preload = 'metadata';
     });
     audio.addEventListener('emptied', () => {
