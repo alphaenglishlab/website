@@ -96,7 +96,9 @@ jobs:
               before=await read(page);assert before['rate']==1.15 and before['selected']==answer
               await page.locator('.problem-next a').click()
               await page.wait_for_function("!document.querySelector('#start').disabled")
-              await page.go_back(wait_until='domcontentloaded')
+              await page.evaluate('history.back()')
+              # BFCache does not refire DOMContentLoaded. Wait for the original URL and actual state, not a load event.
+              await page.wait_for_url(url,wait_until='commit')
               await page.wait_for_function("document.querySelector('audio').readyState>=1 && document.querySelector('#result').textContent.includes('正解です')")
               immediate=await read(page)
               # Observe after browser history restoration, and open controls as the learner does.
