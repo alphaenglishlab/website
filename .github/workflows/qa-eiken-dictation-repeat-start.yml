@@ -1,0 +1,107 @@
+name: QA Eiken exact two complete passes
+on:
+  push:
+    branches: [qa/eiken-dictation-repeat-start-20270101]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        variant: [baseline,candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} VARIANT=${{matrix.variant}} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']); candidate=os.environ['VARIANT']=='candidate'
+          base='https://alphaenglishlab.github.io/website/'
+          path='dictation/practice.html'; js='dictation/dictation.js'
+          pinned='c5bb935f29b74b145d97c1e4eacaf9816047962a'
+          old=lambda p:subprocess.check_output(['git','show',pinned+':'+p])
+          rows=[('3',i,'3-0'+str(i+1)+'-levelled.wav') for i in range(4)]+[('pre2',0,'pre2-01-levelled.wav'),('2',0,'2-p1-02-a3d1c056b51b.wav'),('2',1,'2-p1-04-9f23d24eef89.wav'),('2',2,'2-p2-03-f8a5600358b3.wav')]
+          refs={path,*(urllib.parse.urljoin(path,a) for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()) if a.split('?')[0].endswith(('.js','.css','.wav'))),*('dictation/audio/'+name for _,_,name in rows)}
+          for a in sorted(refs):
+              rel=a.split('?')[0]; expected=old(rel)
+              if rel not in (path,js): assert pathlib.Path(rel).read_bytes()==expected,rel
+              req=urllib.request.Request(base+a,headers={'Cache-Control':'no-cache'})
+              assert urllib.request.urlopen(req,timeout=45).read()==expected,(a,'public deployment mismatch')
+          print('EXACT_PUBLIC_ASSETS',len(refs),flush=True)
+          async def run():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for level,n,name in rows:
+                      c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=False)
+                      page=await c.new_page(); errors=[]; hits=[]
+                      page.on('pageerror',lambda e:errors.append(str(e)))
+                      async def serve(route):
+                          rel=urllib.parse.urlsplit(route.request.url).path.removeprefix('/website/')
+                          assert rel in (path,js),rel
+                          hits.append(rel)
+                          await route.fulfill(status=200,content_type='text/html' if rel==path else 'application/javascript',body=pathlib.Path(rel).read_bytes())
+                      if candidate:
+                          await page.route(base+path+'**',serve); await page.route(base+js+'**',serve)
+                      await page.goto(base+path+'?grade='+level,wait_until='domcontentloaded')
+                      picker=page.locator('#question-picker button')
+                      await picker.nth(n).click()
+                      await page.wait_for_function("!document.querySelector('#repeat').disabled")
+                      await page.locator('.listening-controls summary').click()
+                      await page.wait_for_function("document.querySelector('audio').readyState>=1&&!document.querySelector('#listening-controls-0-seek').disabled")
+                      assert await page.locator('audio').get_attribute('src')=='audio/'+name
+                      await page.evaluate("""() => {const a=document.querySelector('audio');window.testLog=[];for(const e of ['play','ended'])a.addEventListener(e,()=>testLog.push([e,a.currentTime]));}""")
+                      seek=page.locator('#listening-controls-0-seek')
+                      await seek.press('End')
+                      await page.wait_for_function("document.querySelector('audio').currentTime>document.querySelector('audio').duration-0.5")
+                      before=await page.evaluate("document.querySelector('audio').currentTime")
+                      await page.locator('#loop-playback').click()
+                      assert await page.evaluate("document.querySelector('audio').loop")
+                      await page.locator('#repeat').click()
+                      await page.wait_for_function("testLog.some(x=>x[0]=='play')")
+                      first=await page.evaluate("testLog.find(x=>x[0]=='play')[1]")
+                      assert not await page.evaluate("document.querySelector('audio').loop")
+                      assert await page.locator('#loop-playback').is_disabled()
+                      if candidate:
+                          assert first<0.5,(level,n,first,before)
+                          # Exercise the actual natural 'ended' event without waiting full wall-time for every recording.
+                          await page.evaluate("document.querySelector('audio').currentTime=document.querySelector('audio').duration-0.15")
+                      else:
+                          assert first>before-0.4,(level,n,first,before)
+                      await page.wait_for_function("testLog.filter(x=>x[0]=='play').length>=2")
+                      second=await page.evaluate("testLog.filter(x=>x[0]=='play')[1][1]")
+                      assert second<0.5,(level,n,first,second)
+                      await page.evaluate("document.querySelector('audio').currentTime=document.querySelector('audio').duration-0.15")
+                      await page.wait_for_function("!document.querySelector('#repeat').disabled&&document.querySelector('audio').paused&&document.querySelector('audio').currentTime<0.15")
+                      await page.wait_for_timeout(1100)
+                      log=await page.evaluate("testLog")
+                      assert len([x for x in log if x[0]=='ended'])==2 and await page.evaluate("document.querySelector('audio').paused"),log
+                      assert not await page.locator('#loop-playback').is_disabled()
+                      # A single playback still honors the paused seek.
+                      await seek.press('End'); await page.wait_for_function("document.querySelector('audio').currentTime>document.querySelector('audio').duration-0.5")
+                      await page.locator('.lc-back').click(); await page.wait_for_function("document.querySelector('audio').currentTime<document.querySelector('audio').duration-4")
+                      single=await page.evaluate("document.querySelector('audio').currentTime")
+                      await page.evaluate("testLog=[]")
+                      await page.locator('#play').click(); await page.wait_for_function("testLog.some(x=>x[0]=='play')")
+                      started=await page.evaluate("testLog.find(x=>x[0]=='play')[1]")
+                      assert abs(single-started)<0.5,(single,started)
+                      await page.locator('#stop').click()
+                      await page.wait_for_function("document.querySelector('audio').paused&&!document.querySelector('#repeat').disabled")
+                      # Empty grading still works, and no changes to the source.
+                      await page.locator('#grade').click()
+                      assert '0%' in await page.locator('#score').inner_text(),await page.locator('#score').inner_text()
+                      assert await page.locator('audio').get_attribute('src')=='audio/'+name
+                      assert errors==[],errors
+                      if candidate: assert set(hits)=={path,js},hits
+                      print(json.dumps(dict(level=level,n=n+1,width=width,candidate=candidate,before=before,first=first,second=second,single=single,singleStarted=started,ended=2,errors=errors)),flush=True)
+                      await c.close()
+                  await b.close()
+          asyncio.run(run())
+          PY
