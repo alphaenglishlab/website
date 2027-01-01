@@ -1,4 +1,4 @@
-name: QA TOEIC P2 practice rate history
+name: QA TOEIC P2 practice published rate history
 on:
   push:
     branches: [qa/toeic-p2-practice-rate-back-20270101]
@@ -21,12 +21,13 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           WIDTH=${{ matrix.width }} HISTORY=${{ matrix.history }} python - <<'PY'
-          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess,time
           from playwright.async_api import async_playwright
           width=int(os.environ['WIDTH']);mode=os.environ['HISTORY']
           base='https://alphaenglishlab.github.io/website/'
           root='toeic/part2/'
           pinned='50e2b2228db8466679f89b184eff1364f92e7f8e'
+          merged='4be1b9896939b8a6da5aa11bc0b3b29d7839e0b3'
           paths=[root+f'no{n:02d}.html' for n in [7,8,9,10,11,17]]
           old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
           assets=set(paths)
@@ -38,10 +39,19 @@ jobs:
               for a in re.findall(r'(?:src|href)="([^"]+)"',before.decode()):
                   if a.split('?')[0].endswith(('.js','.css','.wav')):
                       assets.add(urllib.parse.urljoin(path,a))
+          public=lambda rel:subprocess.check_output(['git','show',merged+':'+rel])
           for a in sorted(assets):
-              b=urllib.request.urlopen(base+a,timeout=45).read()
-              assert b==old(a.split('?')[0]),a
-          print('EXACT_BASELINE_PUBLIC_ASSETS',len(assets),flush=True)
+              rel=a.split('?')[0];expected=public(rel)
+              if rel in paths:assert expected==pathlib.Path(rel).read_bytes(),rel
+              else:assert expected==old(rel),rel
+              since=time.monotonic()
+              while True:
+                  req=urllib.request.Request(base+a,headers={'Cache-Control':'no-cache'})
+                  b=urllib.request.urlopen(req,timeout=45).read()
+                  if b==expected:break
+                  assert time.monotonic()-since<140,(a,'public deployment mismatch')
+                  time.sleep(8)
+          print('EXACT_LIVE_PUBLIC_ASSETS',len(assets),flush=True)
           async def read(page):
               return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('.lc-rate');return {t:a.currentTime,duration:a.duration,paused:a.paused,rate:a.playbackRate,rateUI:+s.value,ready:a.readyState,selected:document.querySelector('input[name=pick]:checked')?.value,score:document.querySelector('#score').textContent,reviewOpen:document.querySelector('#review').open,reviewHidden:document.querySelector('#review').hidden,marker:a.getAttribute('data-listening-rate-sync'),same:window.__qaToeicP2RateDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type,source:a.getAttribute('src'),timerHidden:document.querySelector('#timer').hidden}}""")
           async def check(b,candidate,idx):
@@ -50,15 +60,6 @@ jobs:
               page.set_default_timeout(15000)
               errors=[];injected=[]
               page.on('pageerror',lambda e:errors.append(str(e)))
-              if candidate:
-                  async def intercept(route):
-                      u=urllib.parse.urlparse(route.request.url);rel=u.path.removeprefix('/website/')
-                      if rel in paths:
-                          injected.append(rel)
-                          await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=pathlib.Path(rel).read_bytes())
-                      else:
-                          await route.continue_()
-                  await page.route(base+'**',intercept)
               path=paths[idx]
               await page.goto(base+path)
               await page.wait_for_function("!document.querySelector('#play').disabled && window.QUESTION")
@@ -87,7 +88,7 @@ jobs:
               assert after['selected']==answer and after['score']==before['score'] and after['paused'] and not after['reviewHidden'] and after['timerHidden'] and after['source']==before['source'] and not errors,after
               if mode=='fresh':assert not after['same'] and after['nav']=='back_forward',after
               if candidate:
-                  assert path in injected and after['marker']=='true' and not mismatch,after
+                  assert not injected and after['marker']=='true' and not mismatch,after
               else:
                   assert before['marker'] is None and after['marker'] is None
               print(json.dumps({'width':width,'mode':mode,'candidate':candidate,'idx':idx,'before':before,'after':after,'mismatch':mismatch,'injected':injected,'errors':errors},ensure_ascii=False),flush=True)
@@ -106,12 +107,12 @@ jobs:
                   if mode=='fresh':args+=['--disable-features=BackForwardCache']
                   b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=args)
                   out=[]
-                  for candidate in [False,True]:
+                  for candidate in [True]:
                       for idx in range(len(paths)):
                           out.append(await check(b,candidate,idx))
                   print('SUMMARY',json.dumps(out),flush=True)
-                  print('BASELINE_MISMATCH_COUNT',sum(m for c,i,m,s,n in out if not c),flush=True)
-                  print('CANDIDATE_MISMATCH_COUNT',sum(m for c,i,m,s,n in out if c),flush=True)
+                  print('LIVE_ROUTE_COUNT',len(out),flush=True)
+                  print('LIVE_MISMATCH_COUNT',sum(m for c,i,m,s,n in out if c),flush=True)
                   await b.close()
           asyncio.run(go())
           PY
