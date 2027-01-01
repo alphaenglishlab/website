@@ -405,6 +405,13 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     } else stop();
   });
   audio.addEventListener('error', () => { if (ready && audio.getAttribute('src')) playbackFailure(); });
+  // Mark the English runs in otherwise Japanese review messages.
+  function reviewEnglish(value, entered = false) {
+    const span = document.createElement('span');
+    span.lang = entered && !/^[\p{Script=Latin}\p{N}']+$/u.test(value) ? '' : 'en';
+    span.textContent = value;
+    return span;
+  }
   function showBlankAnswers(data) {
     const review=$('blank-review'), list=$('blank-responses');
     const cloze=activeExercise.format==='cloze';
@@ -414,13 +421,18 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     activeExercise.targets.forEach((target,i) => {
       const row=document.createElement('li'), label=document.createElement('strong');
       const f=data?.fields[i];
-      label.textContent='空欄 '+(i+1)+'：'+target;
+      label.append('空欄 '+(i+1)+'：', reviewEnglish(target));
       row.append(label);
       if(f){
         const status=document.createElement('p');
-        const values=f.ops.filter(x=>x.type!=='match').map(op=>op.type==='replace'?'違い：'+op.actual+' → '+op.expected:
-          op.type==='missing'?'抜け：'+op.expected:'余分：'+op.actual);
-        status.textContent=values.length?values.join(' / '):'正解';
+        const ops=f.ops.filter(x=>x.type!=='match');
+        if (!ops.length) status.textContent='正解';
+        ops.forEach((op,index)=>{
+          if(index) status.append(' / ');
+          if(op.type==='replace') status.append('違い：',reviewEnglish(op.actual,true),' → ',reviewEnglish(op.expected));
+          else if(op.type==='missing') status.append('抜け：',reviewEnglish(op.expected));
+          else status.append('余分：',reviewEnglish(op.actual,true));
+        });
         row.append(status);
       }
       list.append(row);
