@@ -43,7 +43,7 @@
     if(!selected&&!correct)continue;
     const label=input.closest('label');
     label.dataset.result=correct?'correct':'incorrect';
-    const mark=document.createElement('span');mark.className='choice-result';
+    const mark=document.createElement('span');mark.className='choice-result';mark.lang='ja';
     mark.dataset.result=label.dataset.result;
     mark.textContent=correct?(selected?'✓ 正解・あなたの解答':'✓ 正解'):'× あなたの解答';
     label.append(mark);
