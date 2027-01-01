@@ -1,0 +1,113 @@
+name: QA Eiken option language semantics
+on:
+  push:
+    branches: [qa/eiken-option-lang-20270101]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        group: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} GROUP=${{ matrix.group }} xvfb-run -a python - <<'PY'
+          import asyncio,os,re,urllib.request,urllib.parse,json,subprocess
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']);group=int(os.environ['GROUP'])
+          base='https://alphaenglishlab.github.io/website/'
+          pinned='c41c7b06650cd4404653569eb4fbd5ae8ee51b0d'
+          paths=['eiken-practice/grade2/part'+str(p)+'/'+f for p in [1,2] for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/pre2/part3/'+f for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/grade3/part3/index.html','eiken-practice/grade4/part3/index.html']
+          old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
+          def alter(src,variant):
+              m=re.search(r'<fieldset id="choices">.*?</fieldset>',src,re.S)
+              assert m and m[0].count('<label>')==4 and m[0].count('<span>')==4
+              field=m[0]
+              if variant in ('label','both'):field=field.replace('<label>','<label lang="en">')
+              if variant=='span':field=field.replace('<span>','<span lang="en">')
+              if variant=='both':field=field.replace('<input name="ans"','<input lang="en" name="ans"')
+              return (src[:m.start()]+field+src[m.end():]).encode()
+          assets=set(paths[group*7:(group+1)*7])
+          for p in list(assets):
+              for a in re.findall(r'(?:src|href)="([^"]+)"',old(p).decode()):
+                  if a.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(p,a))
+          for a in sorted(assets):
+              assert urllib.request.urlopen(base+a,timeout=40).read()==old(a.split('?')[0]),a
+          print('EXACT_BASELINE_ASSETS',len(assets),flush=True)
+          async def inspect(page,cdp):
+              dom=await page.evaluate("""()=>{const lang=e=>e.closest('[lang]')?.lang;let a=document.querySelector('audio'),f=document.querySelector('#choices');return {page:document.documentElement.lang,legend:lang(f.querySelector('legend')),legendText:f.querySelector('legend').innerText,checkLang:lang(document.querySelector('#check')),startLang:lang(document.querySelector('#start')),rows:[...f.querySelectorAll('label')].map(l=>{const i=l.querySelector('input'),s=l.querySelector('span'),r=l.getBoundingClientRect();return {langs:[lang(l),lang(i),lang(s)],name:i.name,value:i.value,type:i.type,txt:s.innerText,checked:i.checked,disabled:i.disabled,rect:[r.x,r.y,r.width,r.height]}}),src:a.getAttribute('src'),key:document.querySelector('#quiz').dataset.key,view:innerWidth,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}}""")
+              ax=(await cdp.send('Accessibility.getFullAXTree'))['nodes']
+              radio=[{k:n.get(k,{}).get('value') for k in ['role','name']}|{'props':{p['name']:p['value'].get('value') for p in n.get('properties',[])}} for n in ax if not n.get('ignored') and n.get('role',{}).get('value')=='radio']
+              groupnodes=[n.get('name',{}).get('value') for n in ax if not n.get('ignored') and n.get('role',{}).get('value')=='group']
+              assert len(radio)==4 and all(x['name'] for x in radio),radio
+              assert '選択肢' in groupnodes,groupnodes
+              return dom,radio
+          async def check(b,path,variant,pilot=False):
+              c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=True)
+              p=await c.new_page();p.set_default_timeout(14000);errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+              replacement=alter(old(path).decode(),variant)
+              async def route(r):
+                  if urllib.parse.urlparse(r.request.url).path=='/website/'+path:
+                      await r.fulfill(status=200,content_type='text/html; charset=utf-8',body=replacement)
+                  else:await r.continue_()
+              await p.route(base+'**',route)
+              await p.goto(base+path)
+              await p.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
+              cdp=await c.new_cdp_session(p);await cdp.send('Accessibility.enable')
+              d,ax=await inspect(p,cdp)
+              assert d['page']==d['legend']==d['startLang']==d['checkLang']=='ja' and d['legendText']=='選択肢'
+              assert [x['value'] for x in d['rows']]==list(map(str,range(4))) and all(x['name']=='ans' and x['type']=='radio' for x in d['rows'])
+              expected={'original':['ja','ja','ja'],'span':['ja','ja','en'],'label':['en','en','en'],'both':['en','en','en']}[variant]
+              assert all(x['langs']==expected for x in d['rows']),d
+              assert [x['name'] for x in ax]==[x['txt'] for x in d['rows']],ax
+              assert d['view']==width and d['scroll']<=width,d
+              print(json.dumps({'OBS':path,'variant':variant,'dom':d,'AX':ax,'pilot':pilot},ensure_ascii=False),flush=True)
+              if not pilot:
+                  a=p.locator('#choices input[name=ans]')
+                  await a.nth(0).press('Space');await a.nth(0).press('ArrowRight')
+                  assert await a.nth(1).is_checked()
+                  await p.locator('#choices label').nth(int(d['key'])).locator('span').click()
+                  assert await a.nth(int(d['key'])).is_checked()
+                  _,ax2=await inspect(p,cdp)
+                  assert str(ax2[int(d['key'])]['props']['checked']).lower()=='true',ax2
+                  await p.locator('#start').click()
+                  await p.wait_for_function("document.querySelector('audio').currentTime>0.3")
+                  await p.locator('summary').first.click()
+                  await p.get_by_label('再生速度').select_option('1.15')
+                  await p.get_by_label('再生位置').press('End')
+                  await p.wait_for_function("!document.querySelector('#check').disabled")
+                  await p.locator('#check').click()
+                  assert '正解です' in await p.locator('#result').inner_text()
+                  await p.locator('#review summary').click()
+                  await p.get_by_role('button',name='5秒戻す').click();await p.locator('#start').click()
+                  await p.wait_for_function("!document.querySelector('audio').paused")
+                  await p.locator('#start').click()
+                  await p.wait_for_function("document.querySelector('audio').paused")
+                  assert await a.nth(int(d['key'])).is_checked() and not errors
+                  print(json.dumps({'REGRESSION':path,'variant':variant,'errors':errors}),flush=True)
+              await c.close()
+              for row in d['rows']:row.pop('langs')
+              return d,ax
+          async def go():
+              async with async_playwright() as pw:
+                  b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  if group==0:
+                      baseobs=await check(b,paths[0],'original',True)
+                      for variant in ['span','label','both']:
+                          assert await check(b,paths[0],variant,True)==baseobs,variant
+                  for path in paths[group*7:(group+1)*7]:
+                      baseline=await check(b,path,'original')
+                      candidate=await check(b,path,'label')
+                      assert baseline==candidate,(path,baseline,candidate)
+                  await b.close()
+          asyncio.run(go())
+          PY
