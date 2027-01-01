@@ -591,7 +591,11 @@
       // A fresh document restored from history can get a stale select value
       // independently of its media element. Reflect the actual rate only.
       if (audio.dataset.listeningRateSync === 'true') requestAnimationFrame(() => {
-        if (!parked && !pending && !pauseDone) rate.value = String(audio.playbackRate);
+        if (!parked && !pending && !pauseDone) {
+          rate.value = String(audio.playbackRate);
+          // Opt-in pages also reflect any browser-restored range against actual media.
+          if (audio.dataset.listeningSeekSync === 'true') update();
+        }
       });
       if (!parked) return;
       if (!audio.paused) audio.pause();
