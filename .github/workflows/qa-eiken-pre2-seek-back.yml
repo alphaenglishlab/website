@@ -33,7 +33,7 @@ jobs:
           paths=marked
           asset_pages=paths
           old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
-          assets={p for p in asset_pages}
+          assets={p for p in asset_pages}; assets.add('assets/toeic-question-picker.css?v=three-exam-picker-1')
           for path in asset_pages:
               for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
                   if a.split('?')[0].endswith(('.js','.css','.wav')):
@@ -55,7 +55,23 @@ jobs:
                       target.write_bytes(b2)
                   else: target.write_bytes(b)
           print('Exact public assets',len(assets),flush=True)
-          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(http.server.SimpleHTTPRequestHandler,directory=str(stage)))
+          class RangeHandler(http.server.SimpleHTTPRequestHandler):
+              def do_GET(self):
+                  target=pathlib.Path(self.translate_path(self.path))
+                  if target.is_file() and target.suffix=='.wav':
+                      raw=target.read_bytes(); n=len(raw); h=self.headers.get('Range')
+                      if h:
+                          m=re.fullmatch(r'bytes=(\d+)-(\d*)',h)
+                          if not m or int(m.group(1))>=n:
+                              self.send_error(416);return
+                          a=int(m.group(1)); z=min(n-1,int(m.group(2))) if m.group(2) else n-1
+                          self.send_response(206);self.send_header('Content-Range',f'bytes {a}-{z}/{n}')
+                      else: a=0;z=n-1;self.send_response(200)
+                      self.send_header('Accept-Ranges','bytes');self.send_header('Content-Type','audio/wav');self.send_header('Content-Length',str(z-a+1));self.end_headers()
+                      try:self.wfile.write(raw[a:z+1])
+                      except (BrokenPipeError,ConnectionResetError): pass
+                  else: super().do_GET()
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(RangeHandler,directory=str(stage)))
           threading.Thread(target=server.serve_forever,daemon=True).start()
           base='http://127.0.0.1:'+str(server.server_port)+'/'
           async def read(page):
@@ -79,11 +95,12 @@ jobs:
               await page.wait_for_function("t=>document.querySelector('audio').currentTime>=Math.min(t,document.querySelector('audio').duration-5.5)",arg=target,timeout=35000)
               rewindBefore=await read(page)
               await page.get_by_role('button',name='5秒戻す').click()
+              await page.wait_for_function("t=>document.querySelector('audio').currentTime<t-4",arg=rewindBefore['t'])
               rewindAfter=await read(page)
               print('REWIND',rewindBefore,rewindAfter,flush=True)
               await page.get_by_label('再生速度').select_option('1.15')
               await page.get_by_label('再生位置').press('End')
-              await page.wait_for_function("!document.querySelector('#check').disabled")
+              await page.wait_for_function("!document.querySelector('#check').disabled",timeout=35000)
               await page.locator('#check').click()
               assert '正解です' in await page.locator('#result').inner_text()
               await page.locator('#review summary').click()
