@@ -1,0 +1,91 @@
+name: QA Common Test live invalidated review
+on:
+  push:
+    branches: [qa/ct-q1a-dictation-review-invalidated-live-20270101]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess,time
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']); candidate=True
+          base='https://alphaenglishlab.github.io/website/'
+          path='common-test/q1a/dictation.html'
+          js='common-test/q1a/dict.js'
+          pinned='c5bb935f29b74b145d97c1e4eacaf9816047962a'
+          old=lambda p:subprocess.check_output(['git','show',pinned+':'+p])
+          refs={path,*(urllib.parse.urljoin(path,a) for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()) if a.split('?')[0].endswith(('.js','.css','.wav'))),*('common-test/q1a/dict-'+str(n)+'.wav' for n in range(1,5))}
+          for a in sorted(refs):
+              rel=a.split('?')[0];expected=old(rel)
+              if rel not in (path,js): assert subprocess.check_output(['git','show','bf0b2100cdc2e238f56e4942bb264ba4f6c03dc6:'+rel])==expected,rel
+              assert pathlib.Path(rel).read_bytes()==expected,rel
+              req=urllib.request.Request(base+a,headers={'Cache-Control':'no-cache'})
+              for attempt in range(12):
+                  if urllib.request.urlopen(req,timeout=45).read()==expected: break
+                  time.sleep(5)
+              else: raise AssertionError((a,'public deployment mismatch'))
+          print('EXACT_PUBLIC_ASSETS',len(refs),flush=True)
+          rows=[['left my water bottle','kitchen table'],['take the stairs',"there's a long line"],['lend you my jacket','until then'],['more crowded than usual','the whole way']]
+          async def run():
+              async with async_playwright() as p:
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for n,answers in enumerate(rows,1):
+                      c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=False)
+                      page=await c.new_page(); errors=[];hits=[]
+                      page.on('pageerror',lambda e:errors.append(str(e)))
+                      async def serve(route):
+                          rel=urllib.parse.urlsplit(route.request.url).path.removeprefix('/website/')
+                          assert rel in (path,js),rel
+                          hits.append(rel)
+                          await route.fulfill(status=200,content_type='text/html' if rel==path else 'application/javascript',body=pathlib.Path(rel).read_bytes())
+                      await page.goto(base+path+'?q='+str(n),wait_until='domcontentloaded')
+                      await page.locator('#grade').wait_for()
+                      fields=page.locator('#inputs input')
+                      assert await fields.count()==2
+                      grade=page.locator('#grade'); score=page.locator('#score'); review=page.locator('#review')
+                      async def state():
+                          return await page.evaluate("""()=>({hidden:document.querySelector('#review').hidden,open:document.querySelector('#review').open,score:document.querySelector('#score').textContent,diagnosis:document.querySelector('#diagnosis-list').hidden,values:[...document.querySelectorAll('#inputs input')].map(x=>x.value)})""")
+                      for i,a in enumerate(answers):await fields.nth(i).fill(a)
+                      await grade.click();assert '100%' in await score.inner_text()
+                      await review.locator('summary').click();assert (await state())['open']
+                      await fields.nth(0).fill('wrong'); after=await state()
+                      assert '解答を変更しました' in after['score'] and after['diagnosis']
+                      assert (after['hidden'],after['open'])==((True,False) if candidate else (False,True)),after
+                      other=(n%4)+1
+                      await page.locator('#choice-'+str(other)).click();await page.go_back()
+                      returned=await state();assert returned['values']==['wrong',answers[1]] and returned['hidden'] and not returned['open'],returned
+                      await grade.click();assert '100%' not in await score.inner_text()
+                      for i,a in enumerate(answers):await fields.nth(i).fill(a)
+                      await grade.click();assert '100%' in await score.inner_text()
+                      await page.locator('#choice-'+str(other)).click();await page.go_back()
+                      restored=await state();assert '100%' in restored['score'] and restored['values']==answers and not restored['hidden']
+                      for i in range(2):await fields.nth(i).fill('')
+                      await grade.click();blank=await state();assert '0%' in blank['score'] and '未入力' in blank['score'] and blank['open'] and not blank['hidden']
+                      await fields.nth(0).fill('wrong');blankedit=await state()
+                      assert (blankedit['hidden'],blankedit['open'])==((True,False) if candidate else (False,True)),blankedit
+                      await page.locator('#play').click()
+                      await page.wait_for_function("()=>{const a=document.querySelector('#audio');return !a.paused&&a.currentTime>.15&&a.readyState>=2}")
+                      playing=await page.evaluate("()=>({t:document.querySelector('#audio').currentTime,src:document.querySelector('#audio').getAttribute('src')})")
+                      await page.locator('#choice-'+str(other)).click()
+                      await page.wait_for_function("(other)=>{const a=document.querySelector('#audio');return a.paused&&a.getAttribute('src')==='dict-'+other+'.wav'}",arg=other)
+                      assert not errors,errors
+                      assert not hits,hits
+                      print('ROW',json.dumps(dict(n=n,width=width,candidate=candidate,after=after,returned=returned,restored=restored,blankedit=blankedit,hits=hits,playing=playing),ensure_ascii=False),flush=True)
+                      await c.close()
+                  await b.close()
+          asyncio.run(run())
+          PY
