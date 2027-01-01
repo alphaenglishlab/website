@@ -27,7 +27,7 @@ jobs:
           base='https://alphaenglishlab.github.io/website/'
           main='803aa31beeda469d43dd7745b985446a681a7148'
           paths=['toeic/part4/second/index.html']
-          patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n section .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n section .listening-volume>label{padding-inline:0;min-width:0}\n .listening-controls .lc-row>label{min-width:0;max-width:100%}\n .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
+          patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n section .listening-volume{grid-template-columns:minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n section .listening-volume>label{grid-column:1/-1;padding-inline:0;min-width:0}\n .listening-controls .lc-row>label{min-width:0;max-width:100%}\n .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
           def gb(ref,p):return subprocess.check_output(['git','show',ref+':'+p])
           def read(u):return urllib.request.urlopen(u,timeout=30).read()
           assets=set()
@@ -52,7 +52,7 @@ jobs:
               p.on('pageerror',lambda e:errors.append(str(e)))
               assert variant in ('baseline','candidate')
               await p.goto(base+path);await p.wait_for_function("!document.querySelector('#broadcast').disabled")
-              await p.add_style_tag(content='html{font-size:'+str(scale)+'%;}body{font-family:"Noto Sans CJK JP",system-ui,sans-serif}')
+              await p.add_style_tag(content='html{font-size:'+str(scale)+'%;}body{font-family:"Noto Sans CJK JP",system-ui,sans-serif;font-size:1rem}')
               await p.evaluate('document.fonts.ready')
               if variant=='candidate':await p.add_style_tag(content=patch)
               await p.locator('#broadcast').click()
@@ -90,7 +90,7 @@ jobs:
               async with async_playwright() as pw:
                   b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required','--hide-scrollbars'])
                   for p in paths:
-                      for scale in (100,150):
+                      for scale in (100,200):
                           await run(b,p,'baseline',scale)
                           await run(b,p,'candidate',scale)
                   await b.close()
