@@ -82,11 +82,12 @@ jobs:
               page.set_default_timeout(12000)
               errors=[];injected=[]
               page.on('pageerror',lambda e:errors.append(str(e)))
-              url=base+('new/' if candidate else 'old/')+paths[idx]
+              url=base+('new/' if candidate else 'old/')+(root if idx==0 else paths[idx])
               await page.goto(url)
               await page.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
               await page.evaluate("window.__qaSeekDocument=true")
-              answer=await page.locator('#quiz').get_attribute('data-key')
+              key=await page.locator('#quiz').get_attribute('data-key')
+              answer=str((int(key)+1)%4); expected='不正解です。正解：'+str(int(key)+1)
               await page.locator('input[name=ans][value="'+answer+'"]').check()
               await page.locator('#start').click()
               await page.wait_for_function("document.querySelector('audio').currentTime>0.3")
@@ -98,23 +99,25 @@ jobs:
               await page.wait_for_function("t=>document.querySelector('audio').currentTime<t-4",arg=rewindBefore['t'])
               rewindAfter=await read(page)
               print('REWIND',rewindBefore,rewindAfter,flush=True)
-              await page.get_by_label('再生速度').select_option('1.15')
+              await page.get_by_label('再生速度').select_option('1.25')
               await page.get_by_label('再生位置').press('End')
               await page.wait_for_function("!document.querySelector('#check').disabled",timeout=35000)
               await page.locator('#check').click()
-              assert '正解です' in await page.locator('#result').inner_text()
+              assert expected == await page.locator('#result').inner_text()
               await page.locator('#review summary').click()
               await page.locator('#start').click()
               await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>=6")
-              before=await read(page);assert before['rate']==1.15 and before['selected']==answer
+              before=await read(page);assert before['rate']==1.25 and before['selected']==answer
               await page.get_by_role('button',name='ループ再生：オフ').click()
-              await page.locator('.problem-nav a').first.click()
+              assert (await read(page))['loop']
+              if idx<3: await page.locator('.problem-next a').first.click()
+              else: await page.locator('.problem-nav a[href="q03.html"]').click()
               await page.wait_for_url(lambda u:u!=url,wait_until='commit')
               await page.locator('h1').wait_for()
               await page.evaluate('history.back()')
               # BFCache does not refire DOMContentLoaded. Wait for the original URL and actual state, not a load event.
               await page.wait_for_url(url,wait_until='commit')
-              await page.wait_for_function("document.querySelector('audio').readyState>=1 && document.querySelector('#result').textContent.includes('正解です')")
+              await page.wait_for_function("document.querySelector('audio').readyState>=1 && document.querySelector('#result').textContent.includes('不正解です')")
               immediate=await read(page)
               # Observe after browser history restoration, and open controls as the learner does.
               await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
@@ -163,7 +166,7 @@ jobs:
               await page.wait_for_function("document.querySelector('audio').paused")
               await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
               normal=await read(page)
-              assert normal['selected']==answer and normal['correct']=='正解です。' and normal['paused'] and not normal['loop'] and not normal['mediaError'] and not errors,normal
+              assert normal['selected']==answer and normal['correct']==expected and normal['paused'] and not normal['loop'] and not normal['mediaError'] and not errors,normal
               assert normal['rate']==normal['rateUI'] and abs(normal['seek']-min(normal['t'],normal['seekMax']))<=max(.11,normal['step']+.01),normal
               print(json.dumps({'normalReview':True,'mode':mode,'candidate':candidate,'idx':idx,'after':normal,'errors':errors},ensure_ascii=False),flush=True)
               await c.close()
