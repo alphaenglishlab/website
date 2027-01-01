@@ -1,0 +1,117 @@
+name: QA TOEIC P2 practice rate history
+on:
+  push:
+    branches: [qa/toeic-p2-practice-rate-back-20270101]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320, 360]
+        history: [fresh, cache]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} HISTORY=${{ matrix.history }} python - <<'PY'
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
+          from playwright.async_api import async_playwright
+          width=int(os.environ['WIDTH']);mode=os.environ['HISTORY']
+          base='https://alphaenglishlab.github.io/website/'
+          root='toeic/part2/'
+          pinned='50e2b2228db8466679f89b184eff1364f92e7f8e'
+          paths=[root+f'no{n:02d}.html' for n in [7,8,9,10,11,17]]
+          old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
+          assets=set(paths)
+          marker=b' data-listening-rate-sync="true"'
+          for path in paths:
+              before=old(path);after=pathlib.Path(path).read_bytes()
+              assert before.count(b'data-listening-controls="exam"')==1
+              assert after==before.replace(b'data-listening-controls="exam"',b'data-listening-controls="exam"'+marker),path
+              for a in re.findall(r'(?:src|href)="([^"]+)"',before.decode()):
+                  if a.split('?')[0].endswith(('.js','.css','.wav')):
+                      assets.add(urllib.parse.urljoin(path,a))
+          for a in sorted(assets):
+              b=urllib.request.urlopen(base+a,timeout=45).read()
+              assert b==old(a.split('?')[0]),a
+          print('EXACT_BASELINE_PUBLIC_ASSETS',len(assets),flush=True)
+          async def read(page):
+              return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('.lc-rate');return {t:a.currentTime,duration:a.duration,paused:a.paused,rate:a.playbackRate,rateUI:+s.value,ready:a.readyState,selected:document.querySelector('input[name=pick]:checked')?.value,score:document.querySelector('#score').textContent,reviewOpen:document.querySelector('#review').open,reviewHidden:document.querySelector('#review').hidden,marker:a.getAttribute('data-listening-rate-sync'),same:window.__qaToeicP2RateDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type,source:a.getAttribute('src'),timerHidden:document.querySelector('#timer').hidden}}""")
+          async def check(b,candidate,idx):
+              c=await b.new_context(viewport={'width':width,'height':900},device_scale_factor=2,is_mobile=False,has_touch=False)
+              page=await c.new_page()
+              page.set_default_timeout(15000)
+              errors=[];injected=[]
+              page.on('pageerror',lambda e:errors.append(str(e)))
+              if candidate:
+                  async def intercept(route):
+                      u=urllib.parse.urlparse(route.request.url);rel=u.path.removeprefix('/website/')
+                      if rel in paths:
+                          injected.append(rel)
+                          await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=pathlib.Path(rel).read_bytes())
+                      else:
+                          await route.continue_()
+                  await page.route(base+'**',intercept)
+              path=paths[idx]
+              await page.goto(base+path)
+              await page.wait_for_function("!document.querySelector('#play').disabled && window.QUESTION")
+              await page.evaluate("window.__qaToeicP2RateDocument=true")
+              answer=await page.evaluate('window.QUESTION.key')
+              assert answer in ('A','B','C')
+              await page.locator('#play').click()
+              await page.wait_for_function("document.querySelector('audio').currentTime>0.15 && !document.querySelector('#opts').disabled")
+              await page.locator('input[name=pick][value="'+answer+'"]').check()
+              await page.wait_for_function("!document.querySelector('#grade').disabled",timeout=45000)
+              await page.locator('#grade').click()
+              assert '正解です' in await page.locator('#score').inner_text()
+              await page.locator('#review summary').click()
+              await page.locator('details.listening-controls>summary').click()
+              target=.85 if idx%2 else 1.15
+              await page.get_by_label('再生速度').select_option(str(target))
+              before=await read(page)
+              assert before['rate']==target and before['rateUI']==target and before['selected']==answer and before['reviewOpen'] and before['timerHidden']
+              await page.locator('nav.question-picker a').first.click()
+              await page.wait_for_function("!document.querySelector('#play').disabled")
+              await page.go_back(wait_until='domcontentloaded')
+              await page.wait_for_function("document.querySelector('#score').textContent.includes('正解です') && document.querySelector('.lc-rate')")
+              await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+              after=await read(page)
+              mismatch=after['rate']!=after['rateUI']
+              assert after['selected']==answer and after['score']==before['score'] and after['paused'] and not after['reviewHidden'] and after['timerHidden'] and after['source']==before['source'] and not errors,after
+              if mode=='fresh':assert not after['same'] and after['nav']=='back_forward',after
+              if candidate:
+                  assert path in injected and after['marker']=='true' and not mismatch,after
+              else:
+                  assert before['marker'] is None and after['marker'] is None
+              print(json.dumps({'width':width,'mode':mode,'candidate':candidate,'idx':idx,'before':before,'after':after,'mismatch':mismatch,'injected':injected,'errors':errors},ensure_ascii=False),flush=True)
+              await page.locator('#play').click()
+              await page.wait_for_function("!document.querySelector('audio').paused && document.querySelector('audio').currentTime>0.15")
+              replay=await read(page)
+              assert replay['rate']==after['rate'] and replay['selected']==answer and replay['score']==before['score'],replay
+              await page.locator('#play').click()
+              await page.wait_for_function("document.querySelector('audio').paused")
+              assert not errors,errors
+              await c.close()
+              return (candidate,idx,mismatch,after['same'],after['nav'])
+          async def go():
+              async with async_playwright() as p:
+                  args=['--autoplay-policy=no-user-gesture-required']
+                  if mode=='fresh':args+=['--disable-features=BackForwardCache']
+                  b=await p.chromium.launch(channel='chrome',headless=True,chromium_sandbox=True,args=args)
+                  out=[]
+                  for candidate in [False,True]:
+                      for idx in range(len(paths)):
+                          out.append(await check(b,candidate,idx))
+                  print('SUMMARY',json.dumps(out),flush=True)
+                  print('BASELINE_MISMATCH_COUNT',sum(m for c,i,m,s,n in out if not c),flush=True)
+                  print('CANDIDATE_MISMATCH_COUNT',sum(m for c,i,m,s,n in out if c),flush=True)
+                  await b.close()
+          asyncio.run(go())
+          PY
