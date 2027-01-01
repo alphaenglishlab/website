@@ -30,8 +30,9 @@ jobs:
           common='assets/exam-listening-controls.js'
           # Verify exact public baseline assets; no private material.
           marked=[root+'index.html',root+'q02.html',root+'q03.html',root+'q04.html']
-          paths=marked+['eiken-practice/grade2/part2/index.html']
-          asset_pages=paths+['eiken-practice/grade2/part2/q02.html']
+          marked += ['eiken-practice/grade2/part2/'+n for n in ['index.html','q02.html','q03.html','q04.html']]
+          paths=marked
+          asset_pages=paths
           old=lambda rel:subprocess.check_output(['git','show',pinned+':'+rel])
           assets={p for p in asset_pages}
           for path in asset_pages:
@@ -65,8 +66,8 @@ jobs:
               if True:
                   async def intercept(route):
                       u=urllib.parse.urlparse(route.request.url); rel=u.path.removeprefix('/website/')
-                      h=(rel+'index.html' if rel==root else rel)
-                      if h in marked or h==paths[4]:
+                      h=(rel+'index.html' if rel in (root,'eiken-practice/grade2/part2/') else rel)
+                      if h in marked:
                           injected.append(h)
                           await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=adjusted[h] if candidate and h in marked else old(h))
                       elif rel==common and u.query in ('v=seek-back-20270101','v=pause-rate-20261229'):
@@ -138,7 +139,7 @@ jobs:
               fixture_stale=abs(fixture_after['seek'] - min(fixture_after['t'],fixture_after['seekMax']))>max(.11,fixture_after['step']+.01)
               stable_fields=['t','rate','rateUI','paused','selected','correct','reviewOpen','aria','backDisabled']
               assert all(before_fixture[k]==fixture_after[k] for k in stable_fields), [before_fixture,fixture_after]
-              assert fixture_stale == (not (candidate and idx!=4)),(candidate,fixture_after)
+              assert fixture_stale == (not candidate),(candidate,fixture_after)
               assert fixture_after['viewportWidth']==width and fixture_after['width']<=width and fixture_after['scrollWidth']<=width and not fixture_after['mediaError'],fixture_after
               print(json.dumps({'fixture':'explicitly injected stale slider value','mode':mode,'candidate':candidate,'idx':idx,'injected':injected_fixture,'after':fixture_after,'stale':fixture_stale},ensure_ascii=False),flush=True)
               # Confirm normal review playback, rate, loop and rewind remain functional after test.
@@ -167,10 +168,9 @@ jobs:
                   if mode=='fresh': args+=['--disable-features=BackForwardCache']
                   b=await p.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=args,ignore_default_args=['--disable-back-forward-cache'])
                   observations=[]
-                  for rep in range(2):
-                      for idx in [4,0]:
-                          for candidate in ([False,True] if (rep+(width==360))%2==0 else [True,False]):
-                              observations.append((candidate,idx,await check(b,candidate,idx)))
+                  for idx in [4,0,5,1,6,2,7,3]:
+                      for candidate in ([False,True] if (idx+(width==360))%2==0 else [True,False]):
+                          observations.append((candidate,idx,await check(b,candidate,idx)))
                   print('INTERCEPTED_ORIGINAL_NATURAL_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
                   await b.close()
           asyncio.run(go())
