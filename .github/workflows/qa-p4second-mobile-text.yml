@@ -1,0 +1,98 @@
+name: TOEIC P4 second mobile QA
+on:
+  push:
+    branches: [qa/p4second-mobile-text-20270102]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: pip install playwright==1.62.0
+      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
+      - run: |
+          WIDTH=${{ matrix.width }} xvfb-run -a python - <<'PY'
+          import asyncio, os, urllib.request, urllib.parse, re, subprocess, time
+          from playwright.async_api import async_playwright
+          w=int(os.environ['WIDTH'])
+          base='https://alphaenglishlab.github.io/website/'
+          main='803aa31beeda469d43dd7745b985446a681a7148'
+          paths=['toeic/part4/second/index.html']
+          patch="\n/* Keep the figure and playback controls inside the panel on narrow screens. */\n@media(max-width:360px){\n section .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}\n section .listening-volume>label{padding-inline:0;min-width:0}\n .listening-controls .lc-row>label{min-width:0;max-width:100%}\n .listening-controls .lc-rate{max-width:100%;padding-inline:min(.65rem,1.5vw)}\n}\n"
+          def gb(ref,p):return subprocess.check_output(['git','show',ref+':'+p])
+          def read(u):return urllib.request.urlopen(u,timeout=30).read()
+          assets=set()
+          for path in paths:
+              old=gb(main,path)
+              for attempt in range(18):
+                  if read(base+path)==old:break
+                  time.sleep(10)
+              assert read(base+path)==old
+              for m in re.findall(rb'(?:src|href)="([^"]+)"',old):
+                  a=m.decode()
+                  if a.split('?')[0].endswith(('.js','.css','.wav')):assets.add(urllib.parse.urljoin(path,a))
+          for a in assets:assert read(base+a)==gb(main,a.split('?')[0]),a
+          print('EXACT',len(paths)+len(assets),flush=True)
+          async def inspect(p):
+              return await p.evaluate("""()=>{const r=e=>{const s=e.getBoundingClientRect();return [s.left,s.right,s.width,s.height]};const v=document.querySelector('.listening-volume'),lc=document.querySelector('.listening-controls'),t=document.querySelector('#question-graphic'),s=document.querySelector('section');return {viewport:innerWidth,scroll:document.documentElement.scrollWidth,section:r(s),volume:r(v),range:r(v.querySelector('input')),out:r(v.querySelector('output')),controls:r(lc),rate:r(lc.querySelector('.lc-rate')),visible:!v.hidden,rateParent:r(lc.querySelector('.lc-rate').parentElement)}}""")
+          def failures(d):
+              return [k for k,parent in [('volume','section'),('out','volume'),('range','volume'),('rate','controls'),('rateParent','controls')] if d[k][1]>d[parent][1]+.5 or d[k][0]<d[parent][0]-.5]+(['document'] if d['scroll']>d['viewport'] else [])+(['slider'] if d['range'][2]<48 else [])
+          async def run(b,path,variant,scale):
+              c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
+              p=await c.new_page();p.set_default_timeout(25000);errors=[]
+              p.on('pageerror',lambda e:errors.append(str(e)))
+              assert variant in ('baseline','candidate')
+              await p.goto(base+path);await p.wait_for_function("!document.querySelector('#broadcast').disabled")
+              await p.add_style_tag(content='html{font-size:'+str(scale)+'%;}body{font-family:"Noto Sans CJK JP",system-ui,sans-serif}')
+              await p.evaluate('document.fonts.ready')
+              if variant=='candidate':await p.add_style_tag(content=patch)
+              await p.locator('#broadcast').click()
+              await p.wait_for_function("document.querySelector('audio').currentTime>.2")
+              for j in range(3):
+                  group=p.locator('fieldset').nth(j)
+                  key=[1,2,0][j]
+                  await group.locator('label').nth(key).click()
+              await p.locator('audio').evaluate("e=>{e.currentTime=e.duration-.12}")
+              await p.wait_for_function("!document.querySelector('form button').disabled")
+              await p.locator('form button').click()
+              assert '3 / 3' in await p.locator('form [role=status]').inner_text()
+              await p.locator('#review summary').click()
+              lc=p.locator('.listening-controls')
+              if not await lc.evaluate('e=>e.open'):await lc.locator('summary').click()
+              await p.wait_for_timeout(250)
+              d=await inspect(p);f=failures(d)
+              print('GEOM',path,w,scale,variant,d,'FAIL',f,flush=True)
+              if variant=='candidate':assert not f,(path,d,f)
+              await p.locator('.lc-rate').select_option('1.25')
+              await p.wait_for_function("document.querySelector('audio').playbackRate===1.25")
+              volume=p.locator('.listening-volume input')
+              await volume.focus()
+              await volume.press('Home')
+              await volume.press('ArrowRight')
+              await p.wait_for_function("document.querySelector('.listening-volume output').textContent==='5%'")
+              if variant=='candidate':assert not failures(await inspect(p))
+              await p.goto(base+'toeic/practice/index.html');await p.go_back(wait_until='domcontentloaded')
+              await p.wait_for_function("!document.querySelector('#review').hidden")
+              assert '3 / 3' in await p.locator('form [role=status]').inner_text()
+              assert not errors,errors
+              await c.close()
+              return f
+          async def go():
+              async with async_playwright() as pw:
+                  b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required','--hide-scrollbars'])
+                  for p in paths:
+                      for scale in (100,150):
+                          await run(b,p,'baseline',scale)
+                          await run(b,p,'candidate',scale)
+                  await b.close()
+          asyncio.run(go())
+          PY
