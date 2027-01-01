@@ -1,4 +1,4 @@
-name: QA Eiken2 P1 seek history candidate
+name: Live QA Eiken2 practice seek history PR131
 on:
   push:
     branches: [qa/eiken2-p1-seek-back-20270101]
@@ -21,12 +21,12 @@ jobs:
       - run: pip install playwright==1.62.0
       - run: |
           WIDTH=${{ matrix.width }} HISTORY=${{ matrix.history }} xvfb-run -a python - <<'PY'
-          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess
+          import asyncio,os,pathlib,re,urllib.parse,urllib.request,json,subprocess,time
           from playwright.async_api import async_playwright
           width=int(os.environ['WIDTH']); mode=os.environ['HISTORY']
           base='https://alphaenglishlab.github.io/website/'
           root='eiken-practice/grade2/part1/'
-          pinned='f227a802f4732e70d94819fad237ac7df58b82de'
+          pinned='c41c7b06650cd4404653569eb4fbd5ae8ee51b0d'
           common='assets/exam-listening-controls.js'
           # Verify exact public baseline assets; no private material.
           marked=[root+'index.html',root+'q02.html',root+'q03.html',root+'q04.html']
@@ -39,22 +39,16 @@ jobs:
               for a in re.findall(r'(?:src|href)="([^"]+)"',old(path).decode()):
                   if a.split('?')[0].endswith(('.js','.css','.wav')):
                       assets.add(urllib.parse.urljoin(path,a))
+          # Deployment may be in flight; wait only on byte equality of a known changed page.
+          for attempt in range(24):
+              try:
+                  if urllib.request.urlopen(base+marked[0],timeout=15).read()==old(marked[0]):break
+              except Exception: pass
+              time.sleep(5)
           for a in sorted(assets):
               b=urllib.request.urlopen(base+a,timeout=40).read()
               assert b==old(a.split('?')[0]),a
-          print('Exact baseline public assets',len(assets),flush=True)
-          # Rebase the scope-limited candidate over the exact current public pages in memory.
-          adjusted={}
-          for path in marked:
-              source=old(path).decode()
-              assert source.count('data-listening-rate-sync="true"')==1 and source.count('v=pause-rate-20261229')==1
-              adjusted[path]=source.replace('data-listening-rate-sync="true"','data-listening-rate-sync="true" data-listening-seek-sync="true"').replace('v=pause-rate-20261229','v=seek-back-20270101').encode()
-          line='if (!parked && !pending && !pauseDone) rate.value = String(audio.playbackRate);'
-          assert old(common).decode().count(line)==1
-          source=old(common).decode().replace(line,'if (!parked && !pending && !pauseDone) { rate.value = String(audio.playbackRate); if (audio.dataset.listeningSeekSync === "true" && loaded() && !audio.error) slider.value = String(audio.currentTime); }')
-          hook="box.addEventListener('toggle', () => {"
-          assert source.count(hook)==1
-          adjusted[common]=source.replace(hook,hook+'\n      if (box.open && audio.dataset.listeningSeekSync === "true" && !parked && !pending && !pauseDone && loaded() && !audio.error) slider.value = String(audio.currentTime);').encode()
+          print('Exact merged public assets',len(assets),flush=True)
           async def read(page):
               return await page.evaluate("""()=>{const a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek'), rate=document.querySelector('select'), fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');return {t:a.currentTime, duration:a.duration, seek:+s.value, seekMax:+s.max, step:+s.step, aria:s.getAttribute('aria-valuetext'),paused:a.paused,rate:a.playbackRate,rateUI:+rate.value,ready:a.readyState, selected:document.querySelector('input[name=ans]:checked')?.value,correct:document.querySelector('#result').textContent,reviewOpen:document.querySelector('#review').open,clockExpected:fmt(a.currentTime),backDisabled:[...document.querySelectorAll('button')].find(x=>x.textContent==='5秒戻す').disabled, loop:a.loop,mediaError:a.error?.code??null,viewportWidth:window.innerWidth,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,same:window.__qaSeekDocument===true,nav:performance.getEntriesByType('navigation')[0]?.type}}""")
           async def check(b,candidate,idx):
@@ -63,19 +57,6 @@ jobs:
               page.set_default_timeout(12000)
               errors=[];injected=[]
               page.on('pageerror',lambda e:errors.append(str(e)))
-              if True:
-                  async def intercept(route):
-                      u=urllib.parse.urlparse(route.request.url); rel=u.path.removeprefix('/website/')
-                      h=(rel+'index.html' if rel in (root,'eiken-practice/grade2/part2/') else rel)
-                      if h in marked:
-                          injected.append(h)
-                          await route.fulfill(status=200,content_type='text/html; charset=utf-8',body=adjusted[h] if candidate and h in marked else old(h))
-                      elif rel==common and u.query in ('v=seek-back-20270101','v=pause-rate-20261229'):
-                          injected.append(rel)
-                          await route.fulfill(status=200,content_type='application/javascript; charset=utf-8',body=adjusted[common] if candidate else old(common))
-                      else:
-                          await route.continue_()
-                  await page.route(base+'**',intercept)
               url=base+paths[idx]
               await page.goto(url)
               await page.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
@@ -119,10 +100,9 @@ jobs:
               print(json.dumps({'width':width,'mode':mode,'candidate':candidate,'idx':idx,'before':before,'after':after,'stale':stale,'injected':injected,'errors':errors},ensure_ascii=False),flush=True)
               assert after['selected']==answer and after['paused'] and after['rate']==after['rateUI'] and not errors
               if mode=='fresh':assert not after['same'],after
-              if True:
-                  assert common in injected and paths[idx] in injected
-                  assert after['aria']==after['clockExpected'],after
-                  assert after['backDisabled']==(after['t']<=0),after
+              assert not stale and not injected,after
+              assert after['aria']==after['clockExpected'],after
+              assert after['backDisabled']==(after['t']<=0),after
               # Deterministic display-only reproduction of the exact state seen in Cloud Chrome.
               # This is NOT natural history restoration. We deliberately corrupt the range value only.
               await page.locator('summary').first.click()
@@ -169,9 +149,8 @@ jobs:
                   b=await p.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=args,ignore_default_args=['--disable-back-forward-cache'])
                   observations=[]
                   for idx in [4,0,5,1,6,2,7,3]:
-                      for candidate in ([False,True] if (idx+(width==360))%2==0 else [True,False]):
-                          observations.append((candidate,idx,await check(b,candidate,idx)))
-                  print('INTERCEPTED_ORIGINAL_NATURAL_STALE_COUNT',sum(s for cand,idx,s in observations if not cand),flush=True)
+                      observations.append((True,idx,await check(b,True,idx)))
+                  print('PUBLIC_NATURAL_STALE_COUNT',sum(s for cand,idx,s in observations),flush=True)
                   await b.close()
           asyncio.run(go())
           PY
