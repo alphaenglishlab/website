@@ -93,7 +93,20 @@ jobs:
                   await p.locator('#start').click()
                   await p.wait_for_function("document.querySelector('audio').paused")
                   assert await a.nth(int(d['key'])).is_checked() and not errors
-                  print(json.dumps({'REGRESSION':path,'variant':variant,'errors':errors}),flush=True)
+                  dest=p.locator('.problem-next a').first if await p.locator('.problem-next a').count() else p.locator('.flag a').first
+                  await dest.click();await p.wait_for_url(lambda u:u!=base+path,wait_until='commit')
+                  await p.locator('h1').wait_for();await p.evaluate('history.back()')
+                  await p.wait_for_url(base+path,wait_until='commit')
+                  await p.wait_for_function("document.querySelector('audio').readyState>=1 && document.querySelector('#result').textContent.includes('正解です')")
+                  assert await a.nth(int(d['key'])).is_checked() and not errors
+                  after=await p.evaluate("""()=>{let a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek');return {paused:a.paused,t:a.currentTime,seek:+s.value,rate:a.playbackRate,nav:performance.getEntriesByType('navigation')[0]?.type,result:document.querySelector('#result').textContent,selected:document.querySelector('input[name=ans]:checked').value,lang:document.querySelector('input[name=ans]:checked').closest('[lang]').lang}}""")
+                  assert after['paused'] and after['selected']==d['key'] and after['lang']==expected[1],after
+                  # PR131 applies to Grade2 P1/P2 only; preserve its verified seek display gate.
+                  if '/grade2/' in path:
+                      if not await p.locator('summary').first.evaluate('e=>e.parentElement.open'):await p.locator('summary').first.click()
+                      seek=await p.evaluate("""()=>{let a=document.querySelector('audio'),s=document.querySelector('#listening-controls-0-seek');return Math.abs(+s.value-Math.min(a.currentTime,+s.max))<=Math.max(.11,+s.step+.01)}""")
+                      assert seek,(path,variant,after)
+                  print(json.dumps({'REGRESSION':path,'variant':variant,'errors':errors,'back':after}),flush=True)
               await c.close()
               for row in d['rows']:row.pop('langs')
               return d,ax
