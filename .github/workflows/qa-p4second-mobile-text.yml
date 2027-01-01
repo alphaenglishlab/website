@@ -51,10 +51,14 @@ jobs:
               p=await c.new_page();p.set_default_timeout(25000);errors=[]
               p.on('pageerror',lambda e:errors.append(str(e)))
               assert variant in ('baseline','candidate')
+              if variant=='candidate':
+                  candidate=gb('c8c2d756069a38eb17b9dc3d239118fb61965266',path)
+                  assert candidate==gb(main,path).replace(b'</style>',patch.encode()+b'</style>')
+                  await p.route(base+path,lambda route:route.fulfill(body=candidate,content_type='text/html; charset=utf-8'))
               await p.goto(base+path);await p.wait_for_function("!document.querySelector('#broadcast').disabled")
               await p.add_style_tag(content='html{font-size:'+str(scale)+'%;}body{font-family:"Noto Sans CJK JP",system-ui,sans-serif;font-size:1rem}')
               await p.evaluate('document.fonts.ready')
-              if variant=='candidate':await p.add_style_tag(content=patch)
+              
               await p.locator('#broadcast').click()
               await p.wait_for_function("document.querySelector('audio').currentTime>.2")
               for j in range(3):
