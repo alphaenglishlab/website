@@ -216,6 +216,7 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
       field.id = 'blank-' + (i+1);
       label.htmlFor = field.id;
       label.textContent = '空欄 ' + (i+1);
+      label.lang = 'ja';
       field.type = 'text';
       field.lang = 'en';
       field.maxLength = 120;
