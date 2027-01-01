@@ -1,0 +1,105 @@
+name: Common Q1A option language regression
+on:
+  push:
+    branches: [qa/common-q1a-option-lang-20270102]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        group: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} GROUP=${{ matrix.group }} xvfb-run -a python - <<'PY'
+          import asyncio, os, json, re, urllib.request, urllib.parse, subprocess
+          from pathlib import Path
+          from playwright.async_api import async_playwright
+          w=int(os.environ['WIDTH']); grp=int(os.environ['GROUP'])
+          base='https://alphaenglishlab.github.io/website/'; rel='common-test/q1a/'
+          oldbase='b435770fd6a105813ae485f1db4a8d9d6d9d9052'
+          names=['q1.html','q2.html','continuous.html'] if grp==0 else ['q3.html','q4.html']
+          paths=[rel+n for n in names]
+          edited=[rel+n for n in ['q1.html','q2.html','q3.html','q4.html','continuous.html','continuous.js']]
+          old={p:subprocess.check_output(['git','show',oldbase+':'+p]) for p in edited}
+          new={p:Path(p).read_bytes() for p in edited}
+          def read(url):return urllib.request.urlopen(url,timeout=30).read()
+          aset=set()
+          for p in paths:
+              assert read(base+p)==old[p],p
+              for m in re.findall(rb'(?:src|href)="([^"]+)"',old[p]):
+                  a=m.decode()
+                  if a.split('?')[0].endswith(('.js','.css','.wav')):
+                      aset.add(urllib.parse.urljoin(p,a))
+          for a in aset:
+              p=a.split('?')[0];assert read(base+a)==(old[p] if p in old else Path(p).read_bytes()),a
+          print('EXACT',len(aset)+len(paths),flush=True)
+          async def inspect(p,cdp,variant,graded):
+              d=await p.evaluate("""()=>{const lg=e=>e.closest('[lang]')?.lang,rect=e=>{let r=e.getBoundingClientRect();return [r.width,r.height]};return {legend:[...document.querySelectorAll('legend')].map(l=>lg(l)),labels:[...document.querySelectorAll('fieldset label')].map(l=>({text:l.textContent,language:lg(l),input:lg(l.querySelector('input')),option:lg(l.querySelector('span')),marks:[...l.querySelectorAll('.choice-result')].map(m=>lg(m)),rect:rect(l),checked:l.querySelector('input').checked})),width:innerWidth,scroll:document.documentElement.scrollWidth}}""")
+              e='en' if variant=='candidate' else 'ja'
+              assert d['width']==w and d['scroll']<=w and all(x=='ja' for x in d['legend']),d
+              for v in d['labels']:
+                  assert v['language']==v['input']==e and v['option']=='en' and all(x=='ja' for x in v['marks']),v
+              nodes=(await cdp.send('Accessibility.getFullAXTree'))['nodes']
+              ax=[n.get('name',{}).get('value') for n in nodes if not n.get('ignored') and n.get('role',{}).get('value')=='radio']
+              assert len(ax)==len(d['labels']),ax
+              for row in d['labels']:
+                  row.pop('language');row.pop('input')
+              return d,ax
+          async def run(b,path,variant):
+              c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
+              p=await c.new_page();p.set_default_timeout(20000); errors=[]
+              p.on('pageerror',lambda e:errors.append(str(e)))
+              async def route(r):
+                  x=r.request.url.split('?')[0].removeprefix(base)
+                  if x in edited:await r.fulfill(body=(old if variant=='old' else new)[x],content_type='application/javascript' if x.endswith('.js') else 'text/html; charset=utf-8')
+                  else:await r.continue_()
+              await p.route(base+'common-test/q1a/**',route)
+              await p.goto(base+path);await p.wait_for_function("!document.querySelector('#play').disabled")
+              cdp=await c.new_cdp_session(p);await cdp.send('Accessibility.enable')
+              before=await inspect(p,cdp,variant,False)
+              await p.locator('#play').click()
+              await p.wait_for_function("!document.querySelector('fieldset').disabled && document.querySelector('audio').currentTime>.2")
+              continuous=path.endswith('continuous.html')
+              keys=[2,4,1,3] if continuous else [[2,4,1,3][int(path[-6])-1]]
+              for j,key in enumerate(keys):
+                  field=p.locator('fieldset').nth(j)
+                  await field.locator('label').nth(key-1).click()
+                  assert await field.locator('input').nth(key-1).is_checked()
+              # Actual media seek to end, no synthetic event.
+              await p.locator('audio').evaluate("e=>{e.currentTime=e.duration-.12}")
+              if continuous:
+                  await p.wait_for_function("!document.querySelector('#score').hidden")
+                  assert '4/4' in await p.locator('#result-points').inner_text()
+              else:
+                  await p.wait_for_function("!document.querySelector('#grade').disabled")
+                  await p.locator('#grade').click()
+                  assert '正解です' in await p.locator('#score').inner_text()
+              after=await inspect(p,cdp,variant,True)
+              await p.locator('details').first.locator('summary').click()
+              assert await p.locator('details').first.evaluate('e=>e.open')
+              dest=rel+'index.html'
+              await p.goto(base+dest); await p.go_back(wait_until='domcontentloaded')
+              await p.wait_for_function("!document.querySelector('details[id^=review]').hidden")
+              recovered=await inspect(p,cdp,variant,True)
+              assert recovered==after,(recovered,after)
+              assert not errors,errors
+              print('REGRESSION',path,w,variant,len(before[0]['labels']),flush=True)
+              await c.close();return before,after
+          async def go():
+              async with async_playwright() as pw:
+                  b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for p in paths:
+                      a=await run(b,p,'old');z=await run(b,p,'candidate');assert a==z,(p,a,z)
+                  await b.close()
+          asyncio.run(go())
+          PY
