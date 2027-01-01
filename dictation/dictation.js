@@ -367,7 +367,11 @@ window.AlphaDictation=[{"id":"3-01","level":"3","text":"Ben went to the library 
     if (audio.error) audio.load();
     active = true;
     repeatSession = count === 2;
-    if (repeatSession) audio.loop = false;
+    if (repeatSession) {
+      audio.loop = false;
+      // Two-play practice means two complete passes, even after a paused seek.
+      audio.currentTime = 0;
+    }
     remaining = count - 1;
     const sequence = ++ticket;
     controls();
