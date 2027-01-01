@@ -8,3 +8,10 @@ details.practice-review[hidden]{display:none}
 .review-pair p[lang=en],.review-speaker,.review-content dt{font-weight:650}
 .review-content dl{margin:.35rem 0 0}
 .review-content dd{margin:0 0 .55rem}
+
+/* Keep enlarged text controls within the Eiken practice panel on small screens. */
+@media(max-width:360px){
+ main:has(#quiz) .listening-controls .lc-row>label{flex-wrap:wrap;min-width:0;max-width:100%;box-sizing:border-box}
+ main:has(#quiz) .listening-controls .lc-rate{min-width:0;max-width:100%;padding-inline:min(.65rem,1.5vw)}
+ main:has(#quiz) .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}
+}
