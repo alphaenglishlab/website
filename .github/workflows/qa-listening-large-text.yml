@@ -1,0 +1,66 @@
+name: Eiken 200 percent text layout probe
+on:
+  push:
+    branches: [qa/listening-large-text-20270102]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320,360]
+        group: [0,1]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} GROUP=${{ matrix.group }} xvfb-run -a python - <<'PY'
+          import os,asyncio,json,re,urllib.request,urllib.parse
+          from pathlib import Path
+          from playwright.async_api import async_playwright
+          w=int(os.environ['WIDTH']); g=int(os.environ['GROUP'])
+          base='https://alphaenglishlab.github.io/website/'
+          paths=['eiken-practice/grade2/part'+str(p)+'/'+f for p in [1,2] for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/pre2/part3/'+f for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/grade3/part3/index.html','eiken-practice/grade4/part3/index.html']
+          chosen=paths[g*7:(g+1)*7]; assets=set(chosen)
+          for p in chosen:
+              for a in re.findall(r'(?:src|href)="([^"]+)"',Path(p).read_text()):
+                  if a.split('?')[0].endswith(('.css','.js','.wav')):assets.add(urllib.parse.urljoin(p,a))
+          for a in assets:
+              assert urllib.request.urlopen(base+a, timeout=40).read()==Path(a.split('?')[0]).read_bytes(),a
+          print('ASSETS',len(assets),flush=True)
+          async def inspect(p):
+              return await p.evaluate("""()=>{const r=e=>{let q=e.getBoundingClientRect();return [Math.round(q.left*100)/100,Math.round(q.right*100)/100,Math.round(q.width*100)/100]};let paths=['main','#quiz','#choices','.listening-controls','.listening-controls .lc-row','.listening-controls .lc-rate','.listening-volume','.listening-volume input','.listening-volume output','#review','.review-content'];return {innerWidth,root:getComputedStyle(document.documentElement).fontSize,scroll:document.documentElement.scrollWidth,rect:Object.fromEntries(paths.map(s=>[s,r(document.querySelector(s))])),options:[...document.querySelectorAll('#choices label')].map(r)}}""")
+          async def check(b,path):
+              c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
+              p=await c.new_page();p.set_default_timeout(15000)
+              await p.goto(base+path)
+              await p.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
+              for scale in [100,150,200]:
+                  await p.evaluate("(n)=>document.documentElement.style.fontSize=n+'%'",scale)
+                  if not await p.locator('summary').first.evaluate('e=>e.parentElement.open'):await p.locator('summary').first.click()
+                  print(json.dumps({'PROBE':path,'scale':scale,'width':w,'pre':await inspect(p)},ensure_ascii=False),flush=True)
+              key=await p.locator('#quiz').get_attribute('data-key')
+              await p.locator('#choices input').nth(int(key)).check()
+              await p.locator('#start').click()
+              await p.wait_for_function("document.querySelector('audio').currentTime>0.3")
+              await p.get_by_label('再生位置').press('End')
+              await p.wait_for_function("!document.querySelector('#check').disabled")
+              await p.locator('#check').click()
+              await p.locator('#review summary').click()
+              assert '正解です' in await p.locator('#result').inner_text()
+              for scale in [100,150,200]:
+                  await p.evaluate("(n)=>document.documentElement.style.fontSize=n+'%'",scale)
+                  print(json.dumps({'PROBE':path,'scale':scale,'width':w,'post':await inspect(p)},ensure_ascii=False),flush=True)
+              await c.close()
+          async def main():
+              async with async_playwright() as pw:
+                  b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for p in chosen:await check(b,p)
+                  await b.close()
+          asyncio.run(main())
+          PY
