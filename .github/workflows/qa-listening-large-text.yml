@@ -1,4 +1,4 @@
-name: Eiken 200 percent layout candidate
+name: Eiken 200 percent text live verification
 on:
   push:
     branches: [qa/listening-large-text-20270102]
@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: pip install playwright==1.62.0
       - run: |
@@ -26,12 +27,20 @@ jobs:
           w=int(os.environ['WIDTH']); g=int(os.environ['GROUP'])
           base='https://alphaenglishlab.github.io/website/'
           paths=['eiken-practice/grade2/part'+str(p)+'/'+f for p in [1,2] for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/pre2/part3/'+f for f in ['index.html','q02.html','q03.html','q04.html']]+['eiken-practice/grade3/part3/index.html','eiken-practice/grade4/part3/index.html']
+          import subprocess,time
+          pin='7af11d35b9e0739e97fcf7be08cc05d4eb6751b5'
+          get=lambda p:subprocess.check_output(['git','show',pin+':'+p])
           chosen=paths[g*7:(g+1)*7]; assets=set(chosen)
+          for _ in range(24):
+              try:
+                  if urllib.request.urlopen(base+chosen[0],timeout=20).read()==get(chosen[0]):break
+              except Exception:pass
+              time.sleep(5)
           for p in chosen:
-              for a in re.findall(r'(?:src|href)="([^"]+)"',Path(p).read_text()):
+              for a in re.findall(r'(?:src|href)="([^"]+)"',get(p).decode()):
                   if a.split('?')[0].endswith(('.css','.js','.wav')):assets.add(urllib.parse.urljoin(p,a))
           for a in assets:
-              assert urllib.request.urlopen(base+a, timeout=40).read()==Path(a.split('?')[0]).read_bytes(),a
+              assert urllib.request.urlopen(base+a, timeout=40).read()==get(a.split('?')[0]),a
           print('ASSETS',len(assets),flush=True)
           css=Path('eiken-practice/review.css').read_bytes()
           patch=b'\n/* Preserve narrow panels at 200 percent text. */\n@media(max-width:360px){\n main:has(#quiz) #choices{min-inline-size:0;max-width:100%}\n main:has(#quiz) #choices label>span{min-width:0;overflow-wrap:anywhere}\n main:has(#quiz) .listening-volume{column-gap:min(.65rem,1.5vw);padding-inline:min(.65rem,1.5vw)}\n}\n'
@@ -47,8 +56,7 @@ jobs:
           async def check(b,path):
               c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
               p=await c.new_page();p.set_default_timeout(15000)
-              async def route(r):await r.fulfill(body=css+patch,content_type='text/css')
-              await p.route(base+'eiken-practice/review.css*',route)
+              # Direct deployed URL only, no interception.
               await p.goto(base+path)
               await p.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
               for scale in [100,150,200]:
