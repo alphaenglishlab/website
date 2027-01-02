@@ -15,3 +15,10 @@ details.practice-review[hidden]{display:none}
  main:has(#quiz) .listening-controls .lc-rate{min-width:0;max-width:100%;padding-inline:min(.65rem,1.5vw)}
  main:has(#quiz) .listening-volume{grid-template-columns:max-content minmax(48px,1fr) max-content;column-gap:min(.65rem,3vw);padding-inline:min(.65rem,3vw)}
 }
+
+/* Preserve narrow panels at 200 percent text. */
+@media(max-width:360px){
+ main:has(#quiz) #choices{min-inline-size:0;max-width:100%}
+ main:has(#quiz) #choices label>span{min-width:0;overflow-wrap:anywhere}
+ main:has(#quiz) .listening-volume{column-gap:min(.65rem,1.5vw);padding-inline:min(.65rem,1.5vw)}
+}
