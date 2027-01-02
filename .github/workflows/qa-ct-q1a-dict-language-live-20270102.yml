@@ -1,0 +1,104 @@
+name: CT Q1A dictation language public Chrome verification
+on:
+  push:
+    branches: [qa/ct-q1a-dict-language-live-20270102]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320, 360]
+        scale: [100, 150]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} SCALE=${{ matrix.scale }} xvfb-run -a python - <<'PY'
+          import asyncio,os,json,re,hashlib,urllib.request,urllib.parse
+          from pathlib import Path
+          from playwright.async_api import async_playwright
+          w=int(os.environ['WIDTH']); scale=int(os.environ['SCALE'])
+          base='https://alphaenglishlab.github.io/website/'
+          folder='common-test/q1a/'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          new={f:Path(folder+f).read_bytes() for f in ['dictation.html','dict.js']}
+          assert sha(new['dictation.html'])=='25d5644733e56bafacd8262add5c3f4da1d016418301dc9634b41c6318d2b5dd'
+          assert sha(new['dict.js'])=='012222098e9017cf1ad44a75e6468c7044c8266ee163a1929813adf8667d9ac7'
+          old=new
+          import time
+          for attempt in range(15):
+           if all(urllib.request.urlopen(base+folder+f,timeout=30).read()==new[f] for f in new):break
+           time.sleep(4)
+          else: raise AssertionError('Public deployment not ready')
+          assets={folder+f'dict-{i}.wav' for i in range(1,5)}
+          for s in re.findall(rb'(?:href|src)="([^"]+)"',old['dictation.html']):
+           p=s.decode()
+           if p.split('?')[0].endswith(('.css','.js')) and not p.startswith('http'):assets.add(urllib.parse.urljoin(folder,p).split('?')[0])
+          assets.discard(folder+'dict.js')
+          for a in sorted(assets):assert urllib.request.urlopen(base+a,timeout=30).read()==Path(a).read_bytes(),a
+          print('EXACT_ASSETS',len(assets)+2,flush=True)
+          async def snapshot(p,cdp,variant,stage):
+           d=await p.evaluate("""()=>{const rt=e=>{let r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]},lang=e=>e.closest('[lang]')?.getAttribute('lang');return {view:innerWidth,scroll:document.documentElement.scrollWidth,card:rt(document.querySelector('#exercise-card')),labels:[...document.querySelectorAll('#inputs label')].map(e=>({lang:lang(e),name:e.textContent,for:e.htmlFor,rect:rt(e)})),fields:[...document.querySelectorAll('#inputs input')].map(e=>({lang:lang(e),name:e.getAttribute('aria-label')||e.labels[0]?.textContent,rect:rt(e),value:e.value,invalid:e.getAttribute('aria-invalid')})),rows:[...document.querySelectorAll('#diagnosis-list li')].map(e=>({text:e.textContent,lang:lang(e),rect:rt(e),spans:[...e.children].map(s=>({text:s.textContent,lang:lang(s)}))})),score:document.querySelector('#score').textContent,review:document.querySelector('#review').hidden}}""")
+           assert len(d['fields'])==2 and all(x['lang']=='en' for x in d['fields']),d
+           assert d['view']==w
+           assert all(x['lang']=='ja' for x in d['rows'])
+           if variant=='candidate':
+            assert len(d['labels'])==2 and all(x['lang']=='ja' and x['rect'][2:]==[1,1] for x in d['labels']),d
+            for x in d['rows']:
+             for s in x['spans']:
+              assert s['lang']==('' if re.search('[日本]',s['text']) else 'en'),s
+            if stage=='mixed':assert any(s['lang']=='' for x in d['rows'] for s in x['spans']),d
+            if stage in ('replace','missing','extra','mixed'):assert any(x['spans'] for x in d['rows']),d
+           else: assert not d['labels'] and all(not x['spans'] for x in d['rows']),d
+           nodes=(await cdp.send('Accessibility.getFullAXTree'))['nodes']
+           ax=[{k:n.get(k,{}).get('value') for k in ['role','name','description']}|{'props':{p['name']:p['value'].get('value') for p in n.get('properties',[]) if p['name'] in ['focusable','editable','multiline','required','invalid']}} for n in nodes if not n.get('ignored') and n.get('role',{}).get('value')=='textbox']
+           assert [x['name'] for x in ax]==['空欄1','空欄2'],ax
+           d.pop('labels')
+           for x in d['rows']:x.pop('spans')
+           return d,ax
+          async def check(b,q,variant):
+           c=await b.new_context(viewport={'width':w,'height':1000},device_scale_factor=2,has_touch=True)
+           p=await c.new_page();p.set_default_timeout(15000);errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+           url=base+folder+f'dictation.html?q={q}'
+           await p.goto(url);await p.wait_for_function("!document.querySelector('#grade').disabled")
+           if scale!=100:await p.add_style_tag(content=f'html,body{{font-size:{scale}% !important}}')
+           cdp=await c.new_cdp_session(p);await cdp.send('Accessibility.enable')
+           fields=p.locator('#inputs input');grade=p.locator('#grade');score=p.locator('#score')
+           targets=await p.evaluate(f'()=>ITEMS.find(x=>x.n==={q}).blanks')
+           assert not any([await f.input_value() for f in await fields.all()]) and await p.locator('#review').is_hidden()
+           rows=[await snapshot(p,cdp,variant,'initial')]
+           cases=[('empty',['','']),('replace',['book',targets[1]]),('missing',[' '.join(targets[0].split()[:-1]),targets[1]]),('extra',[targets[0]+' extra',targets[1]]),('mixed',['hello 日本',targets[1]]),('full',targets)]
+           for stage,vals in cases:
+            for i,val in enumerate(vals):await fields.nth(i).fill(val)
+            await grade.click()
+            expected=await p.evaluate('(v)=>DictationGrade.gradeBlanks(ITEMS.find(x=>x.n===v.q).blanks,v.vals).score',{'q':q,'vals':vals})
+            assert (await score.inner_text()).startswith(f'正答率：{expected}%')
+            rows.append(await snapshot(p,cdp,variant,stage))
+           assert await score.inner_text()=='正答率：100%'
+           await p.locator('#review summary').click()
+           await fields.first.fill('test');assert await p.locator('#review').is_hidden() and await p.locator('#diagnosis-list').is_hidden()
+           await fields.first.fill(targets[0]);await fields.first.focus()
+           await fields.first.dispatch_event('keydown',{'key':'Enter','isComposing':True})
+           assert await fields.first.evaluate('e=>document.activeElement===e')
+           await fields.first.press('Enter');assert await fields.nth(1).evaluate('e=>document.activeElement===e')
+           await fields.nth(1).press('Enter');assert await score.inner_text()=='正答率：100%'
+           await p.locator('#play').click();await p.wait_for_function('document.querySelector("audio").currentTime>0.3')
+           assert await p.locator('audio').evaluate(f'e=>e.currentSrc.endsWith("dict-{q}.wav")')
+           await p.locator('#play').click();await p.wait_for_function('document.querySelector("audio").paused')
+           nextq=q%4+1;await p.locator(f'#choice-{nextq}').click();await p.wait_for_function(f'document.querySelector("audio").src.endsWith("dict-{nextq}.wav")')
+           await p.go_back();await p.wait_for_function(f'document.querySelector("audio").src.endsWith("dict-{q}.wav")')
+           assert await score.inner_text()=='正答率：100%' and [await fields.nth(i).input_value() for i in range(2)]==targets
+           assert await p.locator('audio').evaluate('e=>e.paused') and not errors,errors
+           print('REGRESSION',w,scale,q,variant,'PASS',flush=True)
+           await c.close();return rows
+          async def go():
+           async with async_playwright() as pw:
+            b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+            for q in range(1,5):
+             await check(b,q,'candidate')
+            await b.close()
+          asyncio.run(go())
+          PY
