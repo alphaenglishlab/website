@@ -19,6 +19,12 @@ function clearDiagnosis(){
  const list=$('diagnosis-list');list.replaceChildren();list.hidden=true;
  fields.forEach(f=>f.removeAttribute('aria-invalid'));
 }
+function diagnosisWord(word,expected=false){
+ const span=document.createElement('span');
+ const latin=/\p{Script=Latin}/u.test(word)&&!Array.from(word).some(c=>/\p{L}/u.test(c)&&! /\p{Script=Latin}/u.test(c));
+ span.lang=expected||latin?'en':'';
+ span.textContent=word;return span;
+}
 function showDiagnosis(result){
  const list=$('diagnosis-list'),cloze=active.blanks.length>0;
  (result.fields||[result]).forEach((group,i)=>{
@@ -31,9 +37,10 @@ function showDiagnosis(result){
   for(const op of group.ops){
    if(op.type==='match')continue;
    const li=document.createElement('li');
-   const detail=op.type==='replace'?'入力「'+op.actual+'」 → 正解「'+op.expected+'」':
-    op.type==='missing'?'抜けた語「'+op.expected+'」':'余分な語「'+op.actual+'」';
-   li.textContent=(cloze?'空欄'+(i+1)+'：':'')+detail;
+   li.append(cloze?'空欄'+(i+1)+'：':'');
+   if(op.type==='replace')li.append('入力「',diagnosisWord(op.actual),'」 → 正解「',diagnosisWord(op.expected,true),'」');
+   else if(op.type==='missing')li.append('抜けた語「',diagnosisWord(op.expected,true),'」');
+   else li.append('余分な語「',diagnosisWord(op.actual),'」');
    list.append(li);
   }
  });
@@ -58,7 +65,9 @@ function activate(item){
  $('previous-draft-text').textContent=typeof previous==='string'?previous:'';
  const holder=$('inputs');holder.replaceChildren();fields=[];let start=0;
  const add=(kind,i)=>{
-  const f=document.createElement(kind);f.setAttribute('aria-label',kind==='textarea'?'英文全体':'空欄'+(i+1));
+  const f=document.createElement(kind);f.id='dict-input-'+(i+1);f.lang='en';
+  const label=document.createElement('label');label.htmlFor=f.id;label.className='dict-sr';label.lang='ja';
+  label.textContent=kind==='textarea'?'英文全体':'空欄'+(i+1);holder.append(label);
   f.autocomplete='off';f.spellcheck=false;f.autocapitalize='off';f.setAttribute('autocorrect','off');holder.append(f);fields.push(f);f.addEventListener('input',onInput);
   // Match the Eiken cloze flow without changing full-text textarea Enter/newlines.
   if(kind==='input'){
