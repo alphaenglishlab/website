@@ -1,0 +1,102 @@
+name: TOEIC P2 dictation language private fixture
+on:
+  push:
+    branches: [qa/toeic-p2-dict-language-20270102]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [320, 360]
+        group: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright==1.62.0
+      - run: |
+          WIDTH=${{ matrix.width }} GROUP=${{ matrix.group }} xvfb-run -a python - <<'PY'
+          import asyncio,os,json,re,hashlib,urllib.request,urllib.parse
+          from pathlib import Path
+          from playwright.async_api import async_playwright
+          w=int(os.environ['WIDTH']); group=int(os.environ['GROUP'])
+          base='https://alphaenglishlab.github.io/website/'
+          folder='toeic/dictation/part2/'
+          paths=[folder+f'no{n:02d}.html' for n in range(7,13)]
+          oldsha=["69c66c2c4b8a76d04b6e4ed22d248b9a48d3cd6940564bc3a2d25b6d8f80b8b9","7541c9bc862a48f26ec39f00f54cfa8e7f2eb9313a76cf64d70281541eed7775","f0042ee6504a83074c7f706b2cb2e7d2af447663d658704018634a90dc95cba0","e6a995a37200ca057d9b05c5e7a03ef5297c41e31fc1157a048541148f71f64c","d5cf19d41f8cf70a9a6e055b07d620c2852b812eaf2897ff2c9eeb06b2943048","48b72f1221c4f7b17f1a74679f7d0fce18124a461e7b6f0a35f3405d448646e2"]
+          newsha=["7c4eefddc02f0c070a20cf2fd2bf0420289f850e5f6b4da4c7f708e0d18c39af","1f6b8d979ce9e0a5f158ac07fe4cc934ae92277126e3677b66ff2e443ca37ef0","d43ef61070c375abaa619190b0a501d49ac9cbc991049f71a575843ae28c9e0a","d30a934a704154920664dd86a2dc6aa34a1d1ef586afe4e152ac80bef0a0ff50","d0b6c90dc6b561f9695444210b38bc252d1f020d6e2e36ea4d297c899ee909dc","04c1e53025d08b5188057e3e7eb90a54e8ba34d55e10958939d3034da75d2e11"]
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          old={x:Path(x).read_bytes() for x in paths}
+          patched={x:b.replace(b'<label class="sr" for=',b'<label class="sr" lang="ja" for=').replace(b'role="status"></span>',b'role="status" lang="ja"></span>') for x,b in old.items()}
+          assets=set(paths)
+          for i,p in enumerate(paths):
+              assert sha(old[p])==oldsha[i] and sha(patched[p])==newsha[i],p
+              assert patched[p].count(b'lang="ja"')==old[p].count(b'lang="ja"')+4,p
+              for m in re.findall(rb'(?:href|src)="([^"]+)"',old[p]):
+                  s=m.decode()
+                  if s.split('?')[0].endswith(('.css','.js','.wav')):assets.add(urllib.parse.urljoin(p,s))
+          for a in sorted(assets):
+              assert urllib.request.urlopen(base+a,timeout=30).read()==Path(a.split('?')[0]).read_bytes(),a
+          print('EXACT_ASSETS',len(assets),flush=True)
+          async def snapshot(p,cdp,expected):
+              d=await p.evaluate("""()=>{const lang=e=>e.closest('[lang]')?.lang,rt=e=>{let r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};return {view:innerWidth,scroll:document.documentElement.scrollWidth,labels:[...document.querySelectorAll('form label')].map(e=>({lang:lang(e),name:e.textContent,for:e.htmlFor,rect:rt(e)})),fields:[...document.querySelectorAll('form input')].map(e=>({lang:lang(e),id:e.id,desc:e.getAttribute('aria-describedby'),rect:rt(e),val:e.value})),statuses:[...document.querySelectorAll('.blank [role=status]')].map(e=>({lang:lang(e),id:e.id,rect:rt(e),text:e.textContent})),grade:lang(document.querySelector('form .result'))}}""")
+              assert len(d['labels'])==len(d['fields'])==len(d['statuses'])==2,d
+              assert d['view']==w and d['grade']=='ja'
+              assert all(x['lang']==expected for x in d['labels']+d['statuses']),d
+              assert all(x['lang']=='en' for x in d['fields']),d
+              for x in d['labels']+d['statuses']:x.pop('lang')
+              nodes=(await cdp.send('Accessibility.getFullAXTree'))['nodes']
+              ax=[{k:n.get(k,{}).get('value') for k in ['role','name','description']}|{'props':{p['name']:p['value'].get('value') for p in n.get('properties',[]) if p['name'] in ['focusable','editable','multiline','required','invalid']}} for n in nodes if not n.get('ignored') and n.get('role',{}).get('value')=='textbox']
+              assert [x['name'] for x in ax]==[x['name'] for x in d['labels']],ax
+              return d,ax
+          async def check(b,rel,variant):
+              c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
+              p=await c.new_page();p.set_default_timeout(15000);errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+              async def route(r):
+                  path=r.request.url.split('?')[0][len(base):]
+                  await r.fulfill(body=(old if variant=='old' else patched)[path],content_type='text/html; charset=utf-8')
+              await p.route(base+folder+'no*.html*',route)
+              await p.goto(base+rel); await p.wait_for_function("!document.querySelector('form button').disabled")
+              cdp=await c.new_cdp_session(p); await cdp.send('Accessibility.enable')
+              e='en' if variant=='old' else 'ja'
+              before=await snapshot(p,cdp,e)
+              fields=p.locator('form input'); grade=p.locator('form button'); result=p.locator('form .result')
+              targets=await p.evaluate('()=>keys')
+              await grade.click();assert (await result.inner_text()).startswith('0 / 2')
+              await fields.first.fill(targets[0].upper()); await fields.first.press('Enter')
+              assert await fields.nth(1).evaluate('e=>document.activeElement===e')
+              await grade.click();assert (await result.inner_text()).startswith('1 / 2')
+              partial=await snapshot(p,cdp,e)
+              await fields.nth(1).fill(targets[1]);assert await p.locator('#review').is_hidden()
+              await fields.nth(1).press('Enter');assert (await result.inner_text()).startswith('2 / 2')
+              await p.locator('#review summary').click()
+              final=await snapshot(p,cdp,e)
+              await p.locator('#play-body').click()
+              await p.wait_for_function("document.querySelector('audio').currentTime>0.3")
+              await p.locator('.listening-controls summary').click()
+              await p.locator('.lc-rate').select_option('1.25')
+              await p.wait_for_function("document.querySelector('audio').playbackRate===1.25")
+              await p.locator('.lc-back').click()
+              await p.wait_for_function("document.querySelector('audio').currentTime<1.5")
+              await p.locator('#play-body').click()
+              await p.wait_for_function("document.querySelector('audio').paused")
+              link=p.locator('.question-picker a').first
+              await link.click(); await p.wait_for_url(lambda u:u!=base+rel)
+              await p.go_back(wait_until='domcontentloaded')
+              await p.wait_for_function("!document.querySelector('form button').disabled")
+              assert (await result.inner_text()).startswith('2 / 2')
+              assert await fields.first.input_value()==targets[0].upper() and await fields.nth(1).input_value()==targets[1]
+              assert await p.locator('audio').evaluate('e=>e.paused')
+              assert not errors,errors
+              print('REGRESSION',w,rel,variant,'PASS',flush=True)
+              await c.close()
+              return before,partial,final
+          async def go():
+              async with async_playwright() as pw:
+                  b=await pw.chromium.launch(channel='chrome',headless=False,chromium_sandbox=True,args=['--autoplay-policy=no-user-gesture-required'])
+                  for rel in paths[group*3:group*3+3]:
+                      a=await check(b,rel,'old');z=await check(b,rel,'candidate');assert a==z,(rel,a,z)
+                  await b.close()
+          asyncio.run(go())
+          PY
