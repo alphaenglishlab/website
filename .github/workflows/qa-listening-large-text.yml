@@ -1,4 +1,4 @@
-name: Eiken 200 percent text layout probe
+name: Eiken 200 percent layout candidate
 on:
   push:
     branches: [qa/listening-large-text-20270102]
@@ -33,17 +33,28 @@ jobs:
           for a in assets:
               assert urllib.request.urlopen(base+a, timeout=40).read()==Path(a.split('?')[0]).read_bytes(),a
           print('ASSETS',len(assets),flush=True)
+          css=Path('eiken-practice/review.css').read_bytes()
+          patch=b'\n/* Preserve narrow panels at 200 percent text. */\n@media(max-width:360px){\n main:has(#quiz) #choices{min-inline-size:0;max-width:100%}\n main:has(#quiz) #choices label>span{min-width:0;overflow-wrap:anywhere}\n main:has(#quiz) .listening-volume{column-gap:min(.65rem,1.5vw);padding-inline:min(.65rem,1.5vw)}\n}\n'
           async def inspect(p):
               return await p.evaluate("""()=>{const r=e=>{let q=e.getBoundingClientRect();return [Math.round(q.left*100)/100,Math.round(q.right*100)/100,Math.round(q.width*100)/100]};let paths=['main','#quiz','#choices','.listening-controls','.listening-controls .lc-row','.listening-controls .lc-rate','.listening-volume','.listening-volume input','.listening-volume output','#review','.review-content'];return {innerWidth,root:getComputedStyle(document.documentElement).fontSize,scroll:document.documentElement.scrollWidth,rect:Object.fromEntries(paths.map(s=>[s,r(document.querySelector(s))])),options:[...document.querySelectorAll('#choices label')].map(r)}}""")
+          def validate(d,scale,path):
+              r=d['rect']; q=r['#quiz']
+              assert d['scroll']<=w,(path,scale,d)
+              assert r['#choices'][1]<=q[1]+.15 and all(x[1]<=q[1]+.15 for x in d['options']),(path,scale,'choices',d)
+              assert r['.listening-volume output'][1]<=r['.listening-volume'][1]+.15,(path,scale,'volume',d)
+              assert r['.listening-volume input'][2]>=47.8,(path,scale,'slider',d)
+              assert r['.listening-controls .lc-rate'][1]<=r['.listening-controls'][1]+.15,(path,scale,'rate',d)
           async def check(b,path):
               c=await b.new_context(viewport={'width':w,'height':900},device_scale_factor=2,has_touch=True)
               p=await c.new_page();p.set_default_timeout(15000)
+              async def route(r):await r.fulfill(body=css+patch,content_type='text/css')
+              await p.route(base+'eiken-practice/review.css*',route)
               await p.goto(base+path)
               await p.wait_for_function("!document.querySelector('#start').disabled && document.querySelector('audio').readyState>=1")
               for scale in [100,150,200]:
                   await p.evaluate("(n)=>document.documentElement.style.fontSize=n+'%'",scale)
                   if not await p.locator('summary').first.evaluate('e=>e.parentElement.open'):await p.locator('summary').first.click()
-                  print(json.dumps({'PROBE':path,'scale':scale,'width':w,'pre':await inspect(p)},ensure_ascii=False),flush=True)
+                  d=await inspect(p);validate(d,scale,path);print(json.dumps({'PROBE':path,'scale':scale,'width':w,'pre':d},ensure_ascii=False),flush=True)
               key=await p.locator('#quiz').get_attribute('data-key')
               await p.locator('#choices input').nth(int(key)).check()
               await p.locator('#start').click()
@@ -55,7 +66,7 @@ jobs:
               assert '正解です' in await p.locator('#result').inner_text()
               for scale in [100,150,200]:
                   await p.evaluate("(n)=>document.documentElement.style.fontSize=n+'%'",scale)
-                  print(json.dumps({'PROBE':path,'scale':scale,'width':w,'post':await inspect(p)},ensure_ascii=False),flush=True)
+                  d=await inspect(p);validate(d,scale,path);print(json.dumps({'PROBE':path,'scale':scale,'width':w,'post':d},ensure_ascii=False),flush=True)
               await c.close()
           async def main():
               async with async_playwright() as pw:
